@@ -35,7 +35,7 @@ pub use control::{Dismiss, KEY_CONTEXT, Press, bind_keys, control, navigable, ro
 pub use dialog::{Dialog, DialogCard, DialogHandle, Dialogs, dialog, dialog_card};
 pub use feedback::{Callout, Progress, callout, progress};
 pub use form::{
-    Check, Checkbox, Field, NumberInput, RadioGroup, Slider, Switch, TextField, Textarea, checkbox, field, input, number_input,
+    Check, Checkbox, Field, NumberInput, RadioGroup, Slider, SliderLook, Switch, TextField, Textarea, checkbox, field, input, number_input,
     radio_group, segmented, swatch, switch, text_field, textarea,
 };
 pub use menu::{ContextMenu, Dropdown, Item, ListBox, LongList, MenuEvent, context_menu, drives, list_option, list_row, long_list};

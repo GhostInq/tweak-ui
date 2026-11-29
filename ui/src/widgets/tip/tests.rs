@@ -11,7 +11,7 @@ use super::{TipLayer, WithTip, tip};
 use crate::{
     Text,
     testing::{app, draw},
-    widgets::{Check, checkbox, clipped},
+    widgets::{Check, Slider, SliderLook, checkbox, clipped},
 };
 
 thread_local! {
@@ -37,6 +37,18 @@ impl Render for Scene {
             .child(checkbox("c", "C", Check::Off, cx).tip(tip("C")))
             .child(div().w(px(60.)).h(px(30.)).child(clipped("narrow", Text::Body, LONG)))
             .child(div().w(px(600.)).h(px(30.)).child(clipped("wide", Text::Body, LONG)))
+            // A slider of each look, in a column of its own at the right.
+            .child(div().absolute().top(px(0.)).left(px(300.)).flex().flex_col().children(
+                [("rail", SliderLook::Rail, Some(5)), ("ticks", SliderLook::Ticks, Some(5)), ("bar", SliderLook::Bar, None)].map(
+                    |(name, look, steps)| {
+                        let slider = Slider::new(name, name, 0.5, (0., 1.), |_, _, _| {}).look(look).w(px(200.)).h(px(40.));
+                        match steps {
+                            Some(count) => slider.steps(count).tip(tip(name)),
+                            None => slider.tip(tip(name)),
+                        }
+                    },
+                ),
+            ))
             .child(self.layer.clone())
     }
 }
@@ -114,6 +126,16 @@ fn a_tip_shows_after_the_delay_and_the_next_one_inside_the_grace_period_at_once(
     assert!(run.shown().contains(&"B".into()), "B, entered while A was up, shows at once");
     run.wait(400);
     assert!(run.shown().contains(&"B".into()), "and stays past A's grace period: A's leave is not B's");
+}
+
+#[test]
+fn a_slider_of_any_look_takes_a_tip() {
+    let mut run = Run::new();
+    for (at, name) in [(20., "rail"), (60., "ticks"), (100., "bar")] {
+        run.at(305., at);
+        run.wait(500);
+        assert!(run.shown().contains(&name.into()), "{name}");
+    }
 }
 
 #[test]

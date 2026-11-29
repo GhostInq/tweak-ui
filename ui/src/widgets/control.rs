@@ -5,8 +5,8 @@ use std::rc::Rc;
 
 use gpui_kit::{
     AccessibleAction, App, Bounds, ClickEvent, Div, ElementId, FocusHandle, InteractiveElement, KeyBinding, KeyContext, KeyboardButton,
-    KeyboardClickEvent, MouseButton, Outline, Role as Aria, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, actions,
-    base, px,
+    KeyboardClickEvent, MouseButton, Outline, Role as Aria, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription,
+    Window, actions, base, px,
 };
 
 use super::anchor;
@@ -114,6 +114,24 @@ impl Focus {
                 None => own,
             }
         })
+    }
+}
+
+/// A focus handle watched: the window is drawn again as it gains or loses the focus, for what shows by it. Kept in the
+/// state of the control it is for.
+#[derive(Default)]
+pub(crate) struct Watched(Option<(FocusHandle, [Subscription; 2])>);
+
+impl Watched {
+    /// Watches `focus`, once; a handle that changed (the caller's) is watched anew.
+    pub fn on(&mut self, focus: &FocusHandle, window: &mut Window, cx: &mut App) {
+        if self.0.as_ref().is_none_or(|(watched, _)| watched != focus) {
+            let redraw = [
+                window.on_focus_in(focus, cx, |window, _| window.refresh()),
+                window.on_focus_out(focus, cx, |_, window, _| window.refresh()),
+            ];
+            self.0 = Some((focus.clone(), redraw));
+        }
     }
 }
 

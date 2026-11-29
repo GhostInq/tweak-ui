@@ -19,7 +19,7 @@ pub use field::{Field, field};
 pub use input::input;
 pub use number::{NumberInput, number_input};
 pub use radio::{RadioGroup, radio_group};
-pub use slider::Slider;
+pub use slider::{Slider, SliderLook};
 pub use switch::{Switch, switch};
 pub use text_field::{TextField, text_field};
 pub use textarea::{Textarea, textarea};

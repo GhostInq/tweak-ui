@@ -197,8 +197,28 @@ control is made; a caller's handle, tab stops and hover are read back at render 
 `anchor` and `.tip(..)` too. A control over an editor takes `.editor(..)`, run after the kit's options, for any of the
 editor's own; `rows()` takes any styled element (`Row::any` the rest); `anchor` and `tipped` forward to their element.
 
+Where a control can be drawn in more than one way, the way is a `Look` enum on its builder, chosen at the call and drawn apart from the
+behavior, which is the same for all (`widgets/form/slider/`: `look.rs` draws and says which value a point is, `mod.rs` presses, drags and
+steps). The style gives the default only where it already had a say (a ticked style draws a stepped slider in ticks); it has no knob
+of its own for a look. `Slider` has `Rail` (a thin track under a round knob), `Ticks` (a tick per step, which needs `.steps(..)`) and
+`Bar` (a thick bar cut at the value, a stick for a knob, a dot per step; the whole slider is the place to press). A bar is as thick as
+the slider is tall less its stick's reach, so a caller's `.h(..)` sizes it, and at an end the stick leaves a small tail (`TAIL`, a few px). The pieces of the bar before and after the stick are lit as far as the
+value goes (both at the highest, none at the lowest), and each is a slice of the bar's round end, cut by the stick's gap: drawn as a
+box as wide as the bar is thick under a mask of what is seen (`Slab`: `cast` and `shown`), because the renderer cuts a corner radius
+larger than half its box at the middle, with a step in the edge. `.vertical()` runs it up from the bottom (`Frame` measures a span
+`along` it and `across` it, so a look draws once for either way; its bubble is beside the knob, not over it). `.label(..)` puts a
+bubble over each knob (both of a range) while the slider is held or has the keyboard (not on hover: `.tip(..)` is that, and any look takes one); it is a pop beside the knob (`place::beside`) with no
+nose (`pop_bare`: the fork leaves a nose out of an edge shorter than its wedge, so a short word would have had none and a long one
+would), and takes no focus. `Slider::range(..)` is the same builder with two values and every look: one `Chosen` (shares, `from`
+and `to`) is what is drawn and what is sent, a press takes the nearer knob (the later where both stand together, and a drag then
+lets the pointer pick), the knobs do not pass each other, and each knob is a tab stop with its own focus handle: the second is a
+box over the first, so a ring and a press land on the whole slider and the press gives the focus to the knob it took. Its behavior
+is still the kit's own, not gpui-base's `SliderState`: a log scale and a vertical slider are the reason to move it, and that comes
+with the controlled value and the wrapper's focus to settle (gpui-base's `Slider` is no `InteractiveElement`, and reads keys only
+on the handle it tracks).
+
 Widgets are grouped by kind, `widgets/{form,menu,nav,feedback}/`, and used flat (`widgets::checkbox`). Form: `switch`,
-`checkbox` (a builder; `Check::Mixed` for a select-all), `radio_group` and `segmented` (radio groups), `Slider`, `input`,
+`checkbox` (a builder; `Check::Mixed` for a select-all), `radio_group` and `segmented` (radio groups), `Slider` (looks: below), `input`,
 `text_field` (the kit's frame around `input`, a `leading` or `trailing` side in a cell as tall as the field less an inset,
 at least as wide: a glyph there is as far from the side edge as from the top and bottom, a keycap takes `.h_full()` to fill
 its cell; gpui-component's `InputGroup` forces its own focus border and disabled wash, so the kit does not take it),

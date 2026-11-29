@@ -1,15 +1,15 @@
 use std::{ops::Range, rc::Rc};
 
 use gpui_kit::{
-    App, Div, ElementId, FocusHandle, InteractiveElement, Role as Aria, ScrollStrategy, SharedString, Stateful, Subscription,
-    UniformListScrollHandle, Window, prelude::*, uniform_list,
+    App, Div, ElementId, FocusHandle, InteractiveElement, Role as Aria, ScrollStrategy, SharedString, Stateful, UniformListScrollHandle,
+    Window, prelude::*, uniform_list,
 };
 
 use crate::{
     tokens,
     widgets::{
         Press,
-        control::{Focus, id_of},
+        control::{Focus, Watched, id_of},
         forward::element,
     },
 };
@@ -62,7 +62,7 @@ struct Held {
     focus: FocusHandle,
     active: usize,
     current: Option<usize>,
-    watched: Option<(FocusHandle, [Subscription; 2])>,
+    watched: Watched,
 }
 
 impl RenderOnce for LongList {
@@ -74,7 +74,7 @@ impl RenderOnce for LongList {
             focus: cx.focus_handle().tab_stop(true),
             active: 0,
             current: None,
-            watched: None,
+            watched: Watched::default(),
         });
         let focus = held.update(cx, |held, _| {
             if held.current != current {
@@ -86,15 +86,7 @@ impl RenderOnce for LongList {
             held.active = held.active.min(len.saturating_sub(1));
             caller.or(held.focus.clone(), true)
         });
-        held.update(cx, |held, cx| {
-            if held.watched.as_ref().is_none_or(|(watched, _)| *watched != focus) {
-                let redraw = [
-                    window.on_focus_in(&focus, cx, |window, _| window.refresh()),
-                    window.on_focus_out(&focus, cx, |_, window, _| window.refresh()),
-                ];
-                held.watched = Some((focus.clone(), redraw));
-            }
-        });
+        held.update(cx, |held, cx| held.watched.on(&focus, window, cx));
         let active = focused_active(&held, &focus, window, cx);
         let wash = tokens(cx).color.hover;
         let pressed = on_pick.clone();

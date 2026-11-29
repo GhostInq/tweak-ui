@@ -104,12 +104,17 @@ pub fn pop(cx: &App) -> Div {
     face(&t.material.pop).rounded(t.radius(Radius::Lg))
 }
 
+/// A `pop` with no nose whatever the theme, and the gap to leave: for a popup too small for one.
+pub(crate) fn pop_bare(cx: &App) -> (Div, Pixels) {
+    (pop(cx), tokens(cx).u(1.5))
+}
+
 /// A `pop` for `target`, and the gap to leave between them. It points at the target with a nose on the side that
 /// faces it, unless the theme has noses off.
 pub fn pop_toward(target: Bounds<Pixels>, cx: &App) -> (Div, Pixels) {
     let t = tokens(cx);
     if !t.nose {
-        return (pop(cx), t.u(1.5));
+        return pop_bare(cx);
     }
     let height = t.u(2.5);
     (pop(cx).nose(Nose::toward(target, t.u(7.), height, t.u(1.5), t.u(1.25))), height)
