@@ -1,0 +1,159 @@
+use std::{mem, rc::Rc};
+
+use gpui_kit::{
+    App, Bounds, Div, Entity, Focusable, MouseButton, Pixels, Point, Role as Aria, SharedString, Size, Stateful, Window,
+    base::{Align, PopoverState},
+    div,
+    prelude::*,
+    px,
+};
+
+use crate::widgets::{
+    Side,
+    clipped::clipped,
+    control::{Dismiss, FocusNext, FocusPrev, Press, control, id_of},
+    menu::list::{ListBox, list_row},
+    place::{Close, Over, beside},
+    surface::{overlay, pop},
+};
+use crate::{Text, motion::present, tokens};
+
+type OnPick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+
+/// A command of a context menu.
+pub struct Item {
+    label: SharedString,
+    danger: bool,
+    disabled: bool,
+    rule: bool,
+}
+
+impl Item {
+    pub fn new(label: impl Into<SharedString>) -> Self {
+        Self { label: label.into(), danger: false, disabled: false, rule: false }
+    }
+
+    /// Destroys something: drawn in the danger tone.
+    pub fn danger(mut self) -> Self {
+        self.danger = true;
+        self
+    }
+
+    /// Shown but not available: a press does nothing. The keys still stop on it, as a menu's do.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// A rule above it, to set a group apart.
+    pub fn rule(mut self) -> Self {
+        self.rule = true;
+        self
+    }
+}
+
+/// `area`, with a menu of `items` at the point of a right press on it. The first command has the focus; the arrows, Home
+/// and End move it, Enter and Space pick, and so does a press. Escape, Tab, a press anywhere else and a pick close it, and
+/// give the focus back to where it was. A pick is `on_pick(at)`, `at` the item's place among `items`. The menu goes to the
+/// other side of the point, and is shifted, where the window has no room.
+#[derive(IntoElement)]
+pub struct ContextMenu {
+    name: SharedString,
+    area: Stateful<Div>,
+    items: Vec<Item>,
+    on_pick: OnPick,
+}
+
+/// A menu named `name`, over `area`: an element with an id, which is the menu's key.
+pub fn context_menu(
+    name: impl Into<SharedString>,
+    area: Stateful<Div>,
+    items: impl IntoIterator<Item = Item>,
+    on_pick: impl Fn(usize, &mut Window, &mut App) + 'static,
+) -> ContextMenu {
+    ContextMenu { name: name.into(), area, items: items.into_iter().collect(), on_pick: Rc::new(on_pick) }
+}
+
+impl RenderOnce for ContextMenu {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Self { name, mut area, items, on_pick } = self;
+        let id = id_of(&mut area);
+        let state = window.use_keyed_state((id.clone(), "state"), cx, |_, cx| PopoverState::new(false, cx));
+        let at: Entity<Point<Pixels>> = window.use_keyed_state((id.clone(), "at"), cx, |_, _| Point::default());
+        let was: Entity<bool> = window.use_keyed_state((id.clone(), "was"), cx, |_, _| false);
+        let open = state.read(cx).is_open();
+        let shown = present((id.clone(), "present"), open, window, cx);
+        let first = !was.update(cx, |was, _| mem::replace(was, open)) && open;
+
+        let (opens, point) = (state.clone(), at.clone());
+        let area = area.on_mouse_down(MouseButton::Right, move |event, window, cx| {
+            point.update(cx, |point, _| *point = event.position);
+            opens.update(cx, |state, cx| state.show(window, cx));
+        });
+        if !shown.should_render() {
+            return area;
+        }
+
+        let close: Close = {
+            let state = state.clone();
+            Rc::new(move |window, cx| state.update(cx, |state, cx| state.dismiss(window, cx)))
+        };
+        let t = tokens(cx);
+        let mut menu = ListBox::new(
+            pop(cx)
+                .id("menu")
+                .track_focus(&state.read(cx).focus_handle(cx))
+                .min_w(px(180.))
+                .p(t.u(1.))
+                .flex()
+                .flex_col()
+                .opacity(shown.progress),
+            name,
+            None,
+        )
+        .menu()
+        .in_pop(first);
+        for (index, Item { label, danger, disabled, rule }) in items.into_iter().enumerate() {
+            if rule {
+                menu = menu.child(div().h(px(1.)).my(t.u(1.)).bg(t.color.stroke_1));
+            }
+            let (pick, close) = (on_pick.clone(), close.clone());
+            let tone = t.color.danger;
+            let row = control(list_row(("item", index), false, cx), Aria::MenuItem, label.clone(), cx)
+                .flex_none()
+                .h(px(30.))
+                .px(t.u(2.5))
+                .text_color(if danger { tone.ink } else { t.color.text_1 })
+                .when(danger, |row| row.no_hover().hover(move |style| style.bg(tone.soft)))
+                .child(clipped(("cut", index), Text::Tag, label));
+            let row = if disabled {
+                row.unavailable()
+            } else {
+                row.on_activate(move |_, window, cx| {
+                    close(window, cx);
+                    pick(index, window, cx);
+                })
+            };
+            menu = menu.rows([row]);
+        }
+
+        let over = Over::default();
+        let point = Bounds { origin: *at.read(cx), size: Size::default() };
+        let (dismiss, next, prev) = (close.clone(), close.clone(), close.clone());
+        // A press on the area, outside the menu, closes it and goes no further, as a native menu's does.
+        let backdrop = div().absolute().inset_0().occlude().on_mouse_down(MouseButton::Left, {
+            let close = close.clone();
+            move |_, window, cx| close(window, cx)
+        });
+        let backdrop = backdrop.on_mouse_down(MouseButton::Right, {
+            let close = close.clone();
+            move |_, window, cx| close(window, cx)
+        });
+        over.outside(area, close)
+            .on_action(move |_: &Dismiss, window, cx| dismiss(window, cx))
+            .on_action(move |_: &FocusNext, window, cx| next(window, cx))
+            .on_action(move |_: &FocusPrev, window, cx| prev(window, cx))
+            .when(open, |area| area.child(overlay(backdrop)))
+            .child(beside(point, Side::Bottom, Align::Start, px(0.), over.mark(menu)))
+    }
+}

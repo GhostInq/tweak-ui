@@ -1,0 +1,16 @@
+{
+  "accent": "#C6FF3D",
+  "mode": "dark",
+  "contrast": 0.8,
+  "ground": -0.007,
+  "lift": 0.25,
+  "tint": 0.08,
+  "surface": "flat",
+  "stage": "grid",
+  "radius": 0,
+  "text": 14,
+  "font": "Chakra Petch",
+  "mono": "JetBrains Mono",
+  "fallbacks": ["Exo 2", "Microsoft YaHei UI"],
+  "style": "hud"
+}

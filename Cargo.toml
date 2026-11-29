@@ -1,0 +1,43 @@
+[workspace]
+members = ["theme", "ui", "gallery"]
+default-members = ["gallery"]
+exclude = ["vendor"]
+resolver = "3"
+
+[workspace.dependencies]
+gpui-kit = "=0.9.1"
+# A video stage's decoders (tweak-ui's `video`): AVFoundation on macOS, Media Foundation on Windows. `windows` is
+# GPUI's version, so a frame's texture is the one `paint_surface` takes.
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Media_MediaFoundation",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+] }
+objc2 = "0.6.5"
+objc2-av-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "AVAsset",
+    "AVAssetReader",
+    "AVAssetReaderOutput",
+    "AVAssetTrack",
+    "AVMediaFormat",
+    "objc2-core-media",
+    "objc2-core-video",
+] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std"] }
+objc2-core-media = { version = "0.3.2", default-features = false, features = ["std", "CMBase", "CMSampleBuffer", "CMTime", "objc2-core-video"] }
+objc2-core-video = { version = "0.3.2", default-features = false, features = ["std", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVReturn"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSDictionary", "NSString", "NSURL", "NSValue", "NSArray"] }
+
+# The GPUI fork (vendor/README.md). An app on the kit repeats these lines, its paths to this folder.
+[patch.crates-io]
+gpui-pre = { path = "vendor/gpui-pre" }
+gpui-pre-apple = { path = "vendor/gpui-pre-apple" }
+gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
+
+[profile.dev.package."*"]
+opt-level = 2

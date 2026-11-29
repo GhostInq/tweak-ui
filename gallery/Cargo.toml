@@ -1,0 +1,14 @@
+[package]
+name = "tweak-gallery"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[features]
+# `TWEAK_SHOT`: `Window::render_to_image`.
+shot = ["gpui-kit/test-support"]
+
+[dependencies]
+gpui-kit = { workspace = true }
+tweak-theme = { path = "../theme" }
+tweak-ui = { path = "../ui", features = ["video"] }
