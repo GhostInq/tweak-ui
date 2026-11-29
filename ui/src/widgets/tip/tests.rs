@@ -25,6 +25,7 @@ const LONG: &str = "A name too long for a narrow box";
 struct Scene {
     layer: TipLayer,
     gone: bool,
+    narrow_width: f32,
 }
 
 impl Render for Scene {
@@ -35,7 +36,7 @@ impl Render for Scene {
             .child(div().id("a").w(px(100.)).h(px(40.)).tip(tip("A")))
             .children(b)
             .child(checkbox("c", "C", Check::Off, cx).tip(tip("C")))
-            .child(div().w(px(60.)).h(px(30.)).child(clipped("narrow", Text::Body, LONG)))
+            .child(div().w(px(self.narrow_width)).h(px(30.)).child(clipped("narrow", Text::Body, LONG)))
             .child(div().w(px(600.)).h(px(30.)).child(clipped("wide", Text::Body, LONG)))
             // A slider of each look, in a column of its own at the right.
             .child(div().absolute().top(px(0.)).left(px(300.)).flex().flex_col().children(
@@ -63,7 +64,7 @@ impl Run {
     fn new() -> Self {
         let mut cx = app();
         SHOWN.with(|shown| shown.borrow_mut().clear());
-        let handle = cx.add_window(|window, cx| Scene { layer: TipLayer::new(window, cx), gone: false });
+        let handle = cx.add_window(|window, cx| Scene { layer: TipLayer::new(window, cx), gone: false, narrow_width: 60. });
         let scene = handle.root(&mut cx).unwrap();
         let window: AnyWindowHandle = handle.into();
         draw(&mut cx, window);
@@ -202,6 +203,16 @@ fn a_text_has_a_tip_only_while_it_is_cut() {
     run.at(10., 110.);
     run.wait(500);
     assert!(run.shown().contains(&LONG.into()), "cut by its 60 px: it says all of it");
+    let scene = run.scene.clone();
+    run.cx.update(|cx| {
+        scene.update(cx, |scene, cx| {
+            scene.narrow_width = 600.;
+            cx.notify();
+        })
+    });
+    draw(&mut run.cx, run.window);
+    run.shown();
+    assert!(run.shown().is_empty(), "widening an active cut label drops its active tip");
     run.at(300., 300.);
     run.wait(400);
     run.shown();

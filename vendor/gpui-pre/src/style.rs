@@ -834,7 +834,10 @@ impl Style {
             window.paint_backdrop(bounds, corner_radii, filter, nose);
         }
         // Outside the box only, as CSS's: a translucent fill does not show its own shadow.
-        window.paint_outer_shadows(bounds, corner_radii, &self.box_shadow, nose);
+        if !self.box_shadow.is_empty() {
+            // Fork: skip shadow setup when box_shadow is empty.
+            window.paint_outer_shadows(bounds, corner_radii, &self.box_shadow, nose);
+        }
 
         let background_color = self.background.as_ref().and_then(Fill::color);
         if background_color.is_some_and(|color| !color.is_transparent()) {
@@ -866,7 +869,10 @@ impl Style {
             );
         }
 
-        window.paint_nosed_inset_shadows(bounds, corner_radii, &self.box_shadow, nose);
+        if !self.box_shadow.is_empty() {
+            // Fork: skip inset shadow setup when box_shadow is empty.
+            window.paint_nosed_inset_shadows(bounds, corner_radii, &self.box_shadow, nose);
+        }
 
         continuation(window, cx);
 

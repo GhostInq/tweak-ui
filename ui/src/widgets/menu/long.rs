@@ -115,7 +115,7 @@ impl RenderOnce for LongList {
         let keys = held.clone();
         list.track_focus(&focus)
             .on_key_down(move |event, window, cx| {
-                let (to, pick) = keys.update(cx, |held, _| {
+                let (moved, pick) = keys.update(cx, |held, _| {
                     let last = len.saturating_sub(1);
                     let at = held.active;
                     let to = match event.keystroke.key.as_str() {
@@ -126,12 +126,16 @@ impl RenderOnce for LongList {
                         "enter" | "space" => return (None, Some(at)),
                         _ => return (None, None),
                     };
-                    held.active = to;
-                    (Some(to), None)
+                    if to != at {
+                        held.active = to;
+                    }
+                    (Some((to, to != at)), None)
                 });
-                if let Some(to) = to {
-                    scroll.scroll_to_item(to, ScrollStrategy::Nearest);
-                    window.refresh();
+                if let Some((to, changed)) = moved {
+                    if changed {
+                        scroll.scroll_to_item(to, ScrollStrategy::Nearest);
+                        window.refresh();
+                    }
                     cx.stop_propagation();
                 } else if let (Some(at), Some(pick), true) = (pick, &on_pick, len > 0) {
                     pick(at, window, cx);

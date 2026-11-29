@@ -11,7 +11,7 @@ use gpui_kit::{
 use super::{Does, Fact, Route, Side, Signal, Tour};
 use crate::{
     Radius, Role, Text, tokens,
-    widgets::{Press, Pressed, Size, Target, Variant, button, eyebrow, hint, pop, pop_toward, target, text},
+    widgets::{Press, Pressed, Size, Target, Variant, button, eyebrow, hint, pop, pop_toward, sync_anchor, target, text},
 };
 
 /// What a runner asks its app.
@@ -123,7 +123,6 @@ impl Tours {
         self.end(TourEvent::Exited, window, cx);
         let restore = window.focused(cx);
         self.guide.go(tour.start, window, cx);
-        window.cache_views(false);
         let (this, handle) = (cx.weak_entity(), window.window_handle());
         // Before any dispatch: the target's own keys would take Escape and Tab.
         let keys = cx.intercept_keystrokes(move |event, window, cx| {
@@ -161,7 +160,10 @@ impl Tours {
                 this.update(cx, |tours, cx| {
                     if let Some(run) = tours.run.as_mut().filter(|_| tours.entered == entered) {
                         run.lost = true;
-                        cx.notify();
+                        // Avoid redrawing every view when the target is already visible on screen.
+                        if tours.target.borrow().drawn.is_none() {
+                            cx.notify();
+                        }
                     }
                 })
                 .ok();
@@ -180,6 +182,8 @@ impl Tours {
         });
         let tip = self.buttons.to_vec();
         self.target.replace(Target { anchor, reveal: true, pressed, blocks: anchor.is_some(), tip, ..Target::default() });
+        sync_anchor(cx);
+        window.cache_views(anchor.is_none());
         window.hold_outside(anchor.is_some());
         if let Some(route) = step.at {
             self.guide.go(route, window, cx);
@@ -231,6 +235,7 @@ impl Tours {
     fn end(&mut self, ended: fn(&'static str) -> TourEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(run) = self.run.take() else { return };
         self.target.replace(Target::default());
+        sync_anchor(cx);
         window.cache_views(true);
         window.hold_outside(false);
         if let Some(focus) = run.restore {

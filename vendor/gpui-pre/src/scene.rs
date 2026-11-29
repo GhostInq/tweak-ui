@@ -134,9 +134,20 @@ impl Scene {
         self.paint_operations.len()
     }
 
-    /// Whether the opaque-quad depth prepass can run without letting later quads draw ahead of a backdrop.
-    pub fn uses_opaque_pass(&self) -> bool {
-        !self.quads.is_empty() && self.backdrops.is_empty()
+    /// Fork: how many `quads` come before the first backdrop in final batch order, 0 when that order
+    /// cannot be proven (an unfinished or unsorted scene) or the depth encoding runs out.
+    pub fn opaque_prefix_quad_count(&self) -> usize {
+        if self.quads.len() > MAX_DEPTH_ORDERED_QUADS
+            || !self.layer_stack.is_empty()
+            || !self.quads.is_sorted_by_key(|quad| quad.order)
+            || !self.backdrops.is_sorted_by_key(|backdrop| backdrop.order)
+        {
+            return 0;
+        }
+        match self.backdrops.first() {
+            Some(first) => self.quads.partition_point(|quad| quad.order <= first.order),
+            None => self.quads.len(),
+        }
     }
 
     pub fn push_layer(&mut self) {
@@ -450,9 +461,12 @@ fn sort_in_place<T: Copy>(
     }
 }
 
+/// Fork: the most quads the depth buffer orders apart; the opaque prepass is off past it.
+pub const MAX_DEPTH_ORDERED_QUADS: usize = (1 << 24) - 1;
+
 /// The depth step between consecutive quads in a frame with `quad_count` quads.
 pub fn quad_depth_scale(quad_count: usize) -> f32 {
-    let denominator = (quad_count.min((1 << 24) - 1) + 1).next_power_of_two();
+    let denominator = (quad_count.min(MAX_DEPTH_ORDERED_QUADS) + 1).next_power_of_two();
     1.0 / denominator as f32
 }
 
@@ -1627,5 +1641,94 @@ mod tests {
         scene.insert_primitive(quad(5.));
         scene.pop_layer();
         assert_eq!(batch_labels(&mut scene), ["underlines (1)", "quads (1)"]);
+    }
+
+    #[test]
+    fn opaque_prefix_stops_at_first_backdrop_and_falls_back_when_unproven() {
+        let backdrop = |x: f32| Backdrop {
+            order: 0,
+            blur_radius: ScaledPixels(8.),
+            saturation: 1.,
+            refraction: ScaledPixels(0.),
+            rim: 0.,
+            rim_width: ScaledPixels(0.),
+            opacity: 1.,
+            bounds: square(x),
+            reach: square(x),
+            corner_radii: Corners::default(),
+            content_mask: ContentMask { bounds: square(x) },
+            nose: NoseShape::default(),
+        };
+
+        // Empty scene -> no prepass.
+        let mut scene = Scene::default();
+        scene.finish();
+        assert_eq!(scene.opaque_prefix_quad_count(), 0);
+
+        // No backdrops -> whole quads slice.
+        let mut scene = Scene::default();
+        scene.insert_primitive(quad(0.));
+        scene.insert_primitive(quad(20.));
+        scene.finish();
+        assert_eq!(scene.opaque_prefix_quad_count(), 2);
+
+        // Quads before and overlapping before the first backdrop stay in prefix; later overlapping quads do not.
+        let mut scene = Scene::default();
+        scene.insert_primitive(quad(0.));
+        scene.insert_primitive(quad(20.));
+        scene.insert_primitive(backdrop(0.));
+        scene.insert_primitive(quad(0.));
+        scene.insert_primitive(backdrop(20.));
+        scene.insert_primitive(quad(20.));
+        scene.finish();
+
+        let prefix = scene.opaque_prefix_quad_count();
+        let mut quads_before_backdrop = 0;
+        for batch in scene.batches() {
+            match batch {
+                PrimitiveBatch::Quads(range) => quads_before_backdrop += range.len(),
+                PrimitiveBatch::Backdrops(_) => break,
+                _ => {}
+            }
+        }
+        assert_eq!(prefix, quads_before_backdrop);
+        assert_eq!(prefix, 2);
+
+        // Unclosed layer -> unproven -> fallback to empty range.
+        let mut scene = Scene::default();
+        scene.push_layer();
+        scene.insert_primitive(quad(0.));
+        assert_eq!(scene.opaque_prefix_quad_count(), 0);
+
+        // Unsorted quads or backdrops -> unproven -> fallback to empty range.
+        let mut scene = Scene::default();
+        scene.quads.push(Quad { order: 2, ..quad(0.) });
+        scene.quads.push(Quad { order: 1, ..quad(20.) });
+        assert_eq!(scene.opaque_prefix_quad_count(), 0);
+
+        let mut scene = Scene::default();
+        scene.quads.push(Quad { order: 1, ..quad(0.) });
+        scene.backdrops.push(Backdrop { order: 3, ..backdrop(0.) });
+        scene.backdrops.push(Backdrop { order: 2, ..backdrop(20.) });
+        assert_eq!(scene.opaque_prefix_quad_count(), 0);
+
+        // A quad sharing the first backdrop's order stays ahead of it, an underline batched between them too.
+        let mut scene = Scene::default();
+        scene.insert_primitive(underline(80.));
+        scene.insert_primitive(quad(0.));
+        scene.insert_primitive(quad(40.));
+        scene.insert_primitive(backdrop(40.));
+        scene.insert_primitive(quad(40.));
+        scene.finish();
+        assert_eq!(scene.opaque_prefix_quad_count(), 2);
+        let mut seen_before_backdrop = 0;
+        for batch in scene.batches() {
+            match batch {
+                PrimitiveBatch::Quads(range) => seen_before_backdrop += range.len(),
+                PrimitiveBatch::Backdrops(_) => break,
+                _ => {}
+            }
+        }
+        assert_eq!(seen_before_backdrop, 2);
     }
 }

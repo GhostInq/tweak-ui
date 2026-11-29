@@ -457,8 +457,11 @@ chevron turns; dialogs, popovers, toasts and the tour enter and leave.
 - A control keeps its transitions (`from`, `to`, start) under its own id, made once. GPUI's `.hover(style)` switches
   at once, so an animated control tracks hover itself (`on_hover`). A pick that slides keeps its options' bounds of
   the last frame.
-- While any transition runs, its owning view asks for one frame for all of them; a settled control costs nothing and
-  allocates nothing.
+- While any transition runs, its owning view asks for one frame for all of them; a settled control asks for none. In a
+  frame that is drawn anyway, a settled transition still looks its state up and allocates for it (about 5 allocations a
+  call, measured over 20 rows), except at `none`, where `motion` skips the engine and keeps no state: a level that snaps
+  everything is not asked. The price: with no state kept, an overlay open while the level is changed from `none` to a
+  moving one fades in once more, as a new one does.
 - Enter and exit: GPUI's `with_animation`, and a presence wrapper that keeps an element mounted until its exit ends.
 - Theme changes snap. A circular reveal, as the web's, needs the old frame as a texture: a fork change, later.
 

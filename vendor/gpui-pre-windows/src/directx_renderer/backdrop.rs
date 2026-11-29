@@ -32,6 +32,8 @@ struct BackdropPass {
 /// The blur's deviation in texels where halving stops: few taps, and an upscale with no visible steps.
 const MAX_SIGMA: f32 = 8.;
 const MAX_LEVELS: i32 = 6;
+/// Fork: the deviation left past the last level is capped: its float weights stay Gaussian and its taps few.
+const MAX_PASS_SIGMA: f32 = 2. * MAX_SIGMA;
 
 pub(super) struct Backdrops {
     downsample: Shaders,
@@ -159,7 +161,7 @@ impl DirectXRenderer {
             let (blurred, spare) = if levels % 2 == 1 { (even, odd) } else { (odd, even) };
             let scale = 2f32.powi(levels);
             for (from, into, step) in [(blurred, spare, point(1., 0.)), (spare, blurred, point(0., 1.))] {
-                let pass = BackdropPass { step, sigma: sigma / scale, ..plain_pass(into.size, rect, from.size, rect, rect) };
+                let pass = BackdropPass { step, sigma: (sigma / scale).min(MAX_PASS_SIGMA), ..plain_pass(into.size, rect, from.size, rect, rect) };
                 draw(&passes.blur, &passes.copy, &into.target, &from.view, &pass)?;
             }
 
@@ -271,4 +273,85 @@ fn to_f32(bounds: Bounds<ScaledPixels>) -> Bounds<f32> {
 fn whole(bounds: Bounds<f32>) -> Bounds<f32> {
     let origin = point(bounds.origin.x.floor(), bounds.origin.y.floor());
     Bounds::from_corners(origin, point(bounds.right().ceil(), bounds.bottom().ceil()))
+}
+
+#[cfg(test)]
+mod tests {
+    /// Bilinear sample at texel coordinate `at` (pixel centers at `i + 0.5`), clamped as `backdrop_tap`.
+    fn tap_1d(signal: &[f32], at: f32) -> f32 {
+        let clamped = at.clamp(0.5, signal.len() as f32 - 0.5);
+        let center = clamped - 0.5;
+        let lo = (center.floor() as usize).min(signal.len() - 1);
+        let hi = (lo + 1).min(signal.len() - 1);
+        let frac = center - lo as f32;
+        signal[lo] * (1.0 - frac) + signal[hi] * frac
+    }
+
+    fn reference_blur_1d(signal: &[f32], pos: f32, raw_sigma: f32) -> f32 {
+        let sigma = raw_sigma.max(0.5);
+        let radius = (sigma * 3.0).ceil() as i32;
+        let mut sum = 0.0f32;
+        let mut total = 0.0f32;
+        for i in -radius..=radius {
+            let weight = (-((i * i) as f32) / (2.0 * sigma * sigma)).exp();
+            sum += tap_1d(signal, pos + i as f32) * weight;
+            total += weight;
+        }
+        sum / total
+    }
+
+    fn paired_blur_1d(signal: &[f32], pos: f32, raw_sigma: f32) -> f32 {
+        let sigma = raw_sigma.max(0.5);
+        let radius = (sigma * 3.0).ceil() as i32;
+        let mut sum = tap_1d(signal, pos);
+        let mut total = 1.0f32;
+        let q0 = (-0.5f32 / (sigma * sigma)).exp();
+        let q_step = q0 * q0;
+        let mut w = q0;
+        let mut mul = q0 * q_step;
+        let mut i = 1;
+        while i + 1 <= radius {
+            let w1 = w;
+            let w2 = w1 * mul;
+            let w_pair = w1 + w2;
+            let offset = i as f32 + w2 / w_pair;
+            sum += (tap_1d(signal, pos + offset) + tap_1d(signal, pos - offset)) * w_pair;
+            total += 2.0 * w_pair;
+            let mul_next = mul * q_step;
+            w = w2 * mul_next;
+            mul = mul_next * q_step;
+            i += 2;
+        }
+        if (radius & 1) != 0 {
+            let offset = radius as f32;
+            sum += (tap_1d(signal, pos + offset) + tap_1d(signal, pos - offset)) * w;
+            total += 2.0 * w;
+        }
+        sum / total
+    }
+
+    #[test]
+    fn paired_blur_matches_full_loop_across_sigmas() {
+        let len = 96;
+        let signal: Vec<f32> = (0..len)
+            .map(|i| {
+                let x = i as f32;
+                let step = if i >= 30 && i < 60 { 0.8 } else { 0.15 };
+                (step + 0.12 * (x * 0.37).sin() + 0.08 * (x * 1.13).cos()).clamp(0.0, 1.0)
+            })
+            .collect();
+
+        // Includes even radii (0.5 -> 2, 2.0 -> 6, 8.0 -> 24 = 49 taps) and odd radii (1.0 -> 3, 3.5 -> 11).
+        // The last is the most a pass gets, however wide the blur.
+        for sigma in [0.25f32, 0.5, 1.0, 1.75, 2.0, 3.5, 5.2, 8.0, 12.0, super::MAX_PASS_SIGMA] {
+            let mut max_err = 0.0f32;
+            for x in 0..len {
+                let pos = x as f32 + 0.5;
+                let expected = reference_blur_1d(&signal, pos, sigma);
+                let actual = paired_blur_1d(&signal, pos, sigma);
+                max_err = max_err.max((expected - actual).abs());
+            }
+            assert!(max_err < 1e-3, "sigma={sigma} max_err={max_err} exceeded 1e-3");
+        }
+    }
 }

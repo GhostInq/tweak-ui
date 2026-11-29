@@ -786,8 +786,8 @@ impl MetalRenderer {
             }),
         )?;
         let depth_scale = quad_depth_scale(scene.quads.len());
-        // Fork: skip the opaque pass when backdrops are present, or a backdrop would read quads drawn ahead of it.
-        let opaque_pass = scene.uses_opaque_pass();
+        // Fork: limit the opaque pass and quad suppression to quads ordered before the first backdrop.
+        let opaque_prefix_end = scene.opaque_prefix_quad_count();
         let bind_globals = |encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>| {
             // SAFETY: Metal copies both values, which match every vertex shader's
             // `GlobalInputIndex_ViewportSize` and `GlobalInputIndex_DepthScale` arguments.
@@ -806,8 +806,8 @@ impl MetalRenderer {
         };
         bind_globals(&command_encoder);
 
-        if opaque_pass {
-            self.draw_opaque_quads(scene.quads.len(), instance_bindings, &command_encoder);
+        if opaque_prefix_end > 0 {
+            self.draw_opaque_quads(opaque_prefix_end, instance_bindings, &command_encoder);
         }
         command_encoder.setDepthStencilState(Some(&self.depth_test_state));
 
@@ -837,7 +837,12 @@ impl MetalRenderer {
                 }
                 PrimitiveBatch::Quads(range) => {
                     quad_cursor += range.len() as u32;
-                    self.draw_quads(range, instance_bindings, opaque_pass, &command_encoder)
+                    // Batching stops quads at the first backdrop, so a batch never straddles the prefix.
+                    debug_assert!(
+                        range.end <= opaque_prefix_end || range.start >= opaque_prefix_end
+                    );
+                    let in_prefix = range.end <= opaque_prefix_end;
+                    self.draw_quads(range, instance_bindings, in_prefix, &command_encoder);
                 }
                 PrimitiveBatch::Paths(range) => {
                     let tiles_start = path_tile_cursor;

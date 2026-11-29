@@ -39,6 +39,8 @@ pub struct BackdropPass {
 /// The blur's deviation in texels where halving stops: few taps, and an upscale with no visible steps.
 const MAX_SIGMA: f32 = 8.;
 const MAX_LEVELS: i32 = 6;
+/// Fork: the deviation left past the last level is capped: its float weights stay Gaussian and its taps few.
+const MAX_PASS_SIGMA: f32 = 2. * MAX_SIGMA;
 
 type Texture = Retained<ProtocolObject<dyn MTLTexture>>;
 type Pipeline = Retained<ProtocolObject<dyn MTLRenderPipelineState>>;
@@ -108,7 +110,7 @@ impl Backdrops {
         let (blurred, spare) = if levels % 2 == 1 { (&even, &odd) } else { (&odd, &even) };
         let scale = 2f32.powi(levels);
         for (from, into, step) in [(blurred, spare, point(1., 0.)), (spare, blurred, point(0., 1.))] {
-            let pass = BackdropPass { step, sigma: sigma / scale, ..plain_pass(into, rect, from, rect, rect) };
+            let pass = BackdropPass { step, sigma: (sigma / scale).min(MAX_PASS_SIGMA), ..plain_pass(into, rect, from, rect, rect) };
             draw_pass(command_buffer, &self.blur, into, from, &pass)?;
         }
 

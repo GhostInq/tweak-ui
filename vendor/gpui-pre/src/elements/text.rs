@@ -594,6 +594,8 @@ struct TextLayoutInner {
     line_height: Pixels,
     wrap_width: Option<Pixels>,
     truncate_width: Option<Pixels>,
+    // Fork: preserve truncation across cache hits; equal-byte affixes prevent checking len alone.
+    truncated: bool,
     size: Option<Size<Pixels>>,
     bounds: Option<Bounds<Pixels>>,
 }
@@ -728,6 +730,7 @@ impl TextLayout {
                 } else {
                     (text.clone(), Cow::Borrowed(&*runs))
                 };
+                let truncated = matches!(runs, Cow::Owned(_));
                 let len = text.len();
 
                 let Some(lines) = window
@@ -749,6 +752,7 @@ impl TextLayout {
                         line_height,
                         wrap_width,
                         truncate_width,
+                        truncated: false,
                         size: Some(Size::default()),
                         bounds: None,
                     });
@@ -768,6 +772,7 @@ impl TextLayout {
                     line_height,
                     wrap_width,
                     truncate_width,
+                    truncated,
                     size: Some(size),
                     bounds: None,
                 });
@@ -962,6 +967,11 @@ impl TextLayout {
     /// The UTF-8 length of the underlying text.
     pub fn len(&self) -> usize {
         self.0.borrow().as_ref().unwrap().len
+    }
+
+    /// Fork: whether layout truncated the text.
+    pub fn is_truncated(&self) -> bool {
+        self.0.borrow().as_ref().is_some_and(|inner| inner.truncated)
     }
 
     /// The text for this layout.

@@ -139,22 +139,41 @@ impl Popover {
 
 element!(Popover, root, stateful);
 
+type OpenChangeHandler = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
+
+fn wrap_on_open_change(changed: OnOpenChange) -> OpenChangeHandler {
+    Rc::new(move |open: &bool, window: &mut Window, cx: &mut App| changed(*open, window, cx))
+}
+
 impl RenderOnce for Popover {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let Self { name, root: mut trigger, content, side, align, width, open: owned, on_open_change, at } = self;
         let id = id_of(&mut trigger);
         let state = window.use_keyed_state((id.clone(), "state"), cx, |_, cx| PopoverState::new(false, cx));
-        state.update(cx, |state, cx| {
-            state.set_on_open_change(on_open_change.map(|changed| {
-                Rc::new(move |open: &bool, window: &mut Window, cx: &mut App| changed(*open, window, cx))
-                    as Rc<dyn Fn(&bool, &mut Window, &mut App)>
-            }));
-            if let Some(open) = owned {
-                state.sync_open(open, window, cx);
-            }
-        });
+        if let Some(open) = owned {
+            state.update(cx, |state, cx| state.sync_open(open, window, cx));
+        }
         let open = state.read(cx).is_open();
         let shown = present((id.clone(), "present"), open, window, cx);
+        if !open && !shown.should_render() {
+            if at.is_some() {
+                return trigger;
+            }
+            let seen = seen(&id, window, cx);
+            let toggle = state.clone();
+            return Focus::of(&mut trigger)
+                .on(trigger, true)
+                .aria_expanded(false)
+                .on_activate(move |_, window, cx| {
+                    let handler = on_open_change.clone().map(wrap_on_open_change);
+                    toggle.update(cx, |state, cx| {
+                        state.set_on_open_change(handler);
+                        state.toggle_open(window, cx);
+                    });
+                })
+                .on_prepaint(watch(&seen, None));
+        }
+        state.update(cx, |state, _| state.set_on_open_change(on_open_change.map(wrap_on_open_change)));
         let rise = slide((id.clone(), "rise"), open, window, cx);
 
         let handle = PopoverHandle(state.clone());

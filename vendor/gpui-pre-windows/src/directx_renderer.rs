@@ -286,7 +286,12 @@ impl DirectXRenderer {
         self.atlas.clone()
     }
 
-    fn pre_draw(&self, clear_color: &[f32; 4], depth_scale: f32, opaque_pass: bool) -> Result<()> {
+    fn pre_draw(
+        &self,
+        clear_color: &[f32; 4],
+        depth_scale: f32,
+        opaque_quad_count: u32,
+    ) -> Result<()> {
         let resources = self.resources.as_ref().expect("resources missing");
         let device_context = &self
             .devices
@@ -303,7 +308,7 @@ impl DirectXRenderer {
                 subpixel_enhanced_contrast: self.font_info.subpixel_enhanced_contrast,
                 is_bgr: self.font_info.is_bgr as u32,
                 depth_scale,
-                opaque_pass: opaque_pass as u32,
+                opaque_quad_count,
                 _pad: 0,
             }],
         )?;
@@ -468,15 +473,15 @@ impl DirectXRenderer {
         background_appearance: WindowBackgroundAppearance,
     ) -> Result<()> {
         let depth_scale = quad_depth_scale(scene.quads.len());
-        // Fork: not with a backdrop, which would read what is drawn over it.
-        let opaque_pass = scene.uses_opaque_pass();
+        // Fork: limit the opaque pass and quad suppression to quads ordered before the first backdrop.
+        let opaque_prefix_end = scene.opaque_prefix_quad_count();
         self.pre_draw(
             &match background_appearance {
                 WindowBackgroundAppearance::Opaque => [1.0f32; 4],
                 _ => [0.0f32; 4],
             },
             depth_scale,
-            opaque_pass,
+            opaque_prefix_end as u32,
         )?;
         self.upload_scene_buffers(scene)?;
 
@@ -486,14 +491,14 @@ impl DirectXRenderer {
             .and_then(|devices| devices.annotation.clone())
             .filter(|annotation| unsafe { annotation.GetStatus().as_bool() });
 
-        if opaque_pass {
+        if opaque_prefix_end > 0 {
             let _annotation = annotation.as_ref().map(|annotation| {
                 Annotation::new(
                     annotation,
-                    HSTRING::from(format!("opaque quads ({})", scene.quads.len())),
+                    HSTRING::from(format!("opaque quads ({opaque_prefix_end})")),
                 )
             });
-            self.draw_opaque_quads(scene.quads.len())?;
+            self.draw_opaque_quads(opaque_prefix_end)?;
         }
 
         let mut quad_cursor: u32 = 0;
@@ -1251,8 +1256,8 @@ struct GlobalParams {
     subpixel_enhanced_contrast: f32,
     is_bgr: u32,
     depth_scale: f32,
-    /// Fork: 0 when no opaque pass runs, so the quad pass draws opaque rectangles too.
-    opaque_pass: u32,
+    /// Fork: opaque quads with `quad_id < opaque_quad_count` ran in the prepass and are skipped in `draw_quads`.
+    opaque_quad_count: u32,
     _pad: u32,
 }
 

@@ -1,5 +1,6 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use anyhow::Result;
 use gpui::*;
@@ -26,10 +27,13 @@ pub(crate) struct DirectManipulationHandler {
     window: HWND,
     scale_factor: Rc<Cell<f32>>,
     pending_events: Rc<RefCell<Vec<PlatformInput>>>,
+    frame_demand: Arc<FrameDemand>,
+    interacting: Rc<Cell<bool>>,
+    status_active: Rc<Cell<bool>>,
 }
 
 impl DirectManipulationHandler {
-    pub fn new(window: HWND, scale_factor: f32) -> Result<Self> {
+    pub fn new(window: HWND, scale_factor: f32, frame_demand: Arc<FrameDemand>) -> Result<Self> {
         unsafe {
             let manager: IDirectManipulationManager =
                 CoCreateInstance(&DirectManipulationManager, None, CLSCTX_INPROC_SERVER)?;
@@ -65,12 +69,17 @@ impl DirectManipulationHandler {
 
             let scale_factor = Rc::new(Cell::new(scale_factor));
             let pending_events = Rc::new(RefCell::new(Vec::new()));
+            let interacting = Rc::new(Cell::new(false));
+            let status_active = Rc::new(Cell::new(false));
 
             let event_handler: IDirectManipulationViewportEventHandler =
                 DirectManipulationEventHandler::new(
                     window,
                     Rc::clone(&scale_factor),
                     Rc::clone(&pending_events),
+                    Arc::clone(&frame_demand),
+                    Rc::clone(&interacting),
+                    Rc::clone(&status_active),
                 )
                 .into();
 
@@ -86,6 +95,9 @@ impl DirectManipulationHandler {
                 window,
                 scale_factor,
                 pending_events,
+                frame_demand,
+                interacting,
+                status_active,
             })
         }
     }
@@ -98,11 +110,19 @@ impl DirectManipulationHandler {
         unsafe {
             let pointer_id = wparam.loword() as u32;
             let mut pointer_type = POINTER_INPUT_TYPE::default();
-            if GetPointerType(pointer_id, &mut pointer_type).is_ok() && pointer_type == PT_TOUCHPAD
+            if GetPointerType(pointer_id, &mut pointer_type).is_ok()
+                && pointer_type == PT_TOUCHPAD
+                && self.viewport.SetContact(pointer_id).log_err().is_some()
             {
-                self.viewport.SetContact(pointer_id).log_err();
+                // Fork: poll once on touchpad contact so DirectManipulation can enter active state.
+                self.frame_demand.request();
             }
         }
+    }
+
+    /// Fork: true while a touchpad gesture or its inertia needs per-vsync polling.
+    pub fn is_active(&self) -> bool {
+        self.interacting.get() || self.status_active.get()
     }
 
     pub fn update(&self) {
@@ -133,7 +153,10 @@ enum GestureKind {
     Pinch,
 }
 
-#[windows_core::implement(IDirectManipulationViewportEventHandler)]
+#[windows_core::implement(
+    IDirectManipulationViewportEventHandler,
+    IDirectManipulationInteractionEventHandler
+)]
 struct DirectManipulationEventHandler {
     window: HWND,
     scale_factor: Rc<Cell<f32>>,
@@ -143,6 +166,9 @@ struct DirectManipulationEventHandler {
     last_y_offset: Cell<f32>,
     scroll_phase: Cell<TouchPhase>,
     pending_events: Rc<RefCell<Vec<PlatformInput>>>,
+    frame_demand: Arc<FrameDemand>,
+    interacting: Rc<Cell<bool>>,
+    status_active: Rc<Cell<bool>>,
 }
 
 impl DirectManipulationEventHandler {
@@ -150,6 +176,9 @@ impl DirectManipulationEventHandler {
         window: HWND,
         scale_factor: Rc<Cell<f32>>,
         pending_events: Rc<RefCell<Vec<PlatformInput>>>,
+        frame_demand: Arc<FrameDemand>,
+        interacting: Rc<Cell<bool>>,
+        status_active: Rc<Cell<bool>>,
     ) -> Self {
         Self {
             window,
@@ -160,6 +189,9 @@ impl DirectManipulationEventHandler {
             last_y_offset: Cell::new(0.0),
             scroll_phase: Cell::new(TouchPhase::Started),
             pending_events,
+            frame_demand,
+            interacting,
+            status_active,
         }
     }
 
@@ -213,6 +245,16 @@ impl IDirectManipulationViewportEventHandler_Impl for DirectManipulationEventHan
     ) -> windows_core::Result<()> {
         if current == previous {
             return Ok(());
+        }
+
+        // Fork: keep polling while a manipulation or inertia is in flight.
+        let active = matches!(
+            current,
+            DIRECTMANIPULATION_RUNNING | DIRECTMANIPULATION_INERTIA
+        );
+        self.status_active.set(active);
+        if active {
+            self.frame_demand.request();
         }
 
         // A new gesture interrupted inertia, so end the old sequence.
@@ -351,6 +393,23 @@ impl IDirectManipulationViewportEventHandler_Impl for DirectManipulationEventHan
         self.last_x_offset.set(x_offset);
         self.last_y_offset.set(y_offset);
 
+        Ok(())
+    }
+}
+
+impl IDirectManipulationInteractionEventHandler_Impl for DirectManipulationEventHandler_Impl {
+    fn OnInteraction(
+        &self,
+        _viewport: windows_core::Ref<'_, IDirectManipulationViewport2>,
+        interaction: DIRECTMANIPULATION_INTERACTION_TYPE,
+    ) -> windows_core::Result<()> {
+        // Fork: interaction begin/end wakes and stops manual DirectManipulation polling.
+        if interaction == DIRECTMANIPULATION_INTERACTION_BEGIN {
+            self.interacting.set(true);
+            self.frame_demand.request();
+        } else if interaction == DIRECTMANIPULATION_INTERACTION_END {
+            self.interacting.set(false);
+        }
         Ok(())
     }
 }

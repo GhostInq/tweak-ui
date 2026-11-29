@@ -91,6 +91,9 @@ impl Element for TipTrigger {
         cx: &mut App,
     ) -> Option<(Hitbox, Handle)> {
         self.element.prepaint(window, cx);
+        if !self.tip.worth() {
+            return None;
+        }
         // Over the element's own, under what covers it: a pop over it takes the pointer, and the tip with it.
         layer::of(window, cx).map(|handle| (window.insert_hitbox(bounds, HitboxBehavior::Normal), handle))
     }

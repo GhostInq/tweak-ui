@@ -1355,6 +1355,7 @@ impl WindowsWindowInner {
         // between) is treated as a forced render so it both clears
         // `skip_draws` and bypasses the view cache.
         self.state.force_render_pending.set(true);
+        self.state.frame_demand.request();
         Some(0)
     }
 
@@ -1370,16 +1371,17 @@ impl WindowsWindowInner {
             if force_render {
                 self.state.force_render_pending.set(true);
             }
-            // Validate the region so a nested message pump doesn't keep
-            // re-dispatching WM_PAINT for the still-invalid region in a busy
-            // loop until the in-progress draw unwinds. The vsync thread
-            // re-invalidates every window on each vsync (see
-            // `begin_vsync_thread`), so the deferred frame still gets drawn,
-            // at most one vsync late.
+            // Fork: re-arm demand so the next vsync retries this deferred draw after ValidateRect.
+            self.state.frame_demand.request();
             unsafe { ValidateRect(Some(handle), None).ok().log_err() };
             return Some(0);
         };
         let mut request_frame = self.state.callbacks.request_frame.take()?;
+
+        // Fork: clear demand and validate before running request_frame so demand raised
+        // during this draw is never swallowed by a trailing ValidateRect.
+        self.state.frame_demand.clear();
+        unsafe { ValidateRect(Some(handle), None).ok().log_err() };
 
         self.state.direct_manipulation.update();
 
@@ -1412,7 +1414,9 @@ impl WindowsWindowInner {
 
         self.state.callbacks.request_frame.set(Some(request_frame));
         self.update_ime_enabled(handle);
-        unsafe { ValidateRect(Some(handle), None).ok().log_err() };
+        if self.state.direct_manipulation.is_active() || self.state.force_render_pending.get() {
+            self.state.frame_demand.request();
+        }
 
         Some(0)
     }

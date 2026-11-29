@@ -1486,12 +1486,28 @@ fragment float4 backdrop_blur_fragment(BackdropPassFragmentInput input [[stage_i
   float sigma = max(pass->sigma, 0.5);
   int radius = int(ceil(sigma * 3.));
   float2 step = float2(pass->step.x, pass->step.y);
-  float4 sum = 0.;
-  float total = 0.;
-  for (int i = -radius; i <= radius; i++) {
-    float weight = exp(-float(i * i) / (2. * sigma * sigma));
-    sum += backdrop_tap(source, pass, input.source + step * float(i)) * weight;
-    total += weight;
+  float4 sum = backdrop_tap(source, pass, input.source);
+  float total = 1.;
+  // Fork: incremental Gaussian weights and bilinear tap pairing halve fetches and drop per-tap exp().
+  float q0 = exp(-0.5 / (sigma * sigma));
+  float q_step = q0 * q0;
+  float w = q0;
+  float mul = q0 * q_step;
+  for (int i = 1; i + 1 <= radius; i += 2) {
+    float w1 = w;
+    float w2 = w1 * mul;
+    float w_pair = w1 + w2;
+    float2 d = step * (float(i) + w2 / w_pair);
+    sum += (backdrop_tap(source, pass, input.source + d) + backdrop_tap(source, pass, input.source - d)) * w_pair;
+    total += 2. * w_pair;
+    float mul_next = mul * q_step;
+    w = w2 * mul_next;
+    mul = mul_next * q_step;
+  }
+  if ((radius & 1) != 0) {
+    float2 d = step * float(radius);
+    sum += (backdrop_tap(source, pass, input.source + d) + backdrop_tap(source, pass, input.source - d)) * w;
+    total += 2. * w;
   }
   return sum / total;
 }

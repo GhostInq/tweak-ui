@@ -7,7 +7,7 @@ cbuffer GlobalParams: register(b0) {
     float subpixel_enhanced_contrast;
     uint is_bgr;
     float depth_scale;
-    uint opaque_pass;
+    uint opaque_quad_count;
     uint global_pad;
 };
 
@@ -600,7 +600,7 @@ QuadFragmentInput quad_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_
     uint quad_id = batch_start_index + instance_id;
     Quad quad = quads[quad_id];
 
-    if (opaque_pass != 0u && is_opaque_rectangle(quad)) {
+    if (quad_id < opaque_quad_count && is_opaque_rectangle(quad)) {
         QuadFragmentInput culled = (QuadFragmentInput)0;
         culled.position = CULLED_POSITION;
         return culled;
@@ -1589,13 +1589,29 @@ float4 backdrop_blur_fragment(BackdropVertexOutput input): SV_Target {
     BackdropPass p = backdrop_passes[0];
     float sigma = max(p.sigma, 0.5);
     int radius = int(ceil(sigma * 3.));
-    float4 sum = 0.;
-    float total = 0.;
+    float4 sum = backdrop_tap(p, input.source);
+    float total = 1.;
+    // Fork: incremental Gaussian weights and bilinear tap pairing halve fetches and drop per-tap exp().
+    float q0 = exp(-0.5 / (sigma * sigma));
+    float q_step = q0 * q0;
+    float w = q0;
+    float mul = q0 * q_step;
     [loop]
-    for (int i = -radius; i <= radius; i++) {
-        float weight = exp(-float(i * i) / (2. * sigma * sigma));
-        sum += backdrop_tap(p, input.source + p.blur_step * float(i)) * weight;
-        total += weight;
+    for (int i = 1; i + 1 <= radius; i += 2) {
+        float w1 = w;
+        float w2 = w1 * mul;
+        float w_pair = w1 + w2;
+        float2 d = p.blur_step * (float(i) + w2 / w_pair);
+        sum += (backdrop_tap(p, input.source + d) + backdrop_tap(p, input.source - d)) * w_pair;
+        total += 2. * w_pair;
+        float mul_next = mul * q_step;
+        w = w2 * mul_next;
+        mul = mul_next * q_step;
+    }
+    if ((radius & 1) != 0) {
+        float2 d = p.blur_step * float(radius);
+        sum += (backdrop_tap(p, input.source + d) + backdrop_tap(p, input.source - d)) * w;
+        total += 2. * w;
     }
     return sum / total;
 }

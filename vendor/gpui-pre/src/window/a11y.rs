@@ -282,20 +282,46 @@ impl A11y {
     /// Finalize the tree and produce a [`TreeUpdate`] for the platform adapter.
     pub(crate) fn end_frame(&mut self, frame: debug::FrameDebugInfo) -> TreeUpdate {
         let update = self.nodes.finalize();
-        self.debug.capture(
-            &update,
-            self.nodes.focus,
-            self.nodes.active_descendant,
-            self.window_title.as_ref(),
-            frame,
-        );
-        #[cfg(debug_assertions)]
-        self.debug.capture_node_info(&self.nodes.node_info);
+        if self.debug.is_enabled() {
+            self.debug.capture(
+                &update,
+                self.nodes.focus,
+                self.nodes.active_descendant,
+                self.window_title.as_ref(),
+                frame,
+            );
+            #[cfg(debug_assertions)]
+            self.debug.capture_node_info(&self.nodes.node_info);
+        }
         update
     }
 
-    pub(crate) fn debug_tree_json(&self) -> Option<String> {
-        self.debug.to_json()
+    pub(crate) fn captures_debug(&self) -> bool {
+        self.debug.is_enabled()
+    }
+
+    pub(crate) fn set_debug_capture(&mut self, enabled: bool) {
+        self.debug.set_enabled(enabled);
+    }
+
+    pub(crate) fn needs_debug_tab_stop_latch(&self, current_window_frame: u64) -> bool {
+        self.debug.needs_tab_stop_latch(current_window_frame)
+    }
+
+    pub(crate) fn needs_debug_tab_stop_count(&self) -> bool {
+        self.debug.needs_tab_stop_count()
+    }
+
+    pub(crate) fn latch_debug_tab_stop_count(&mut self, count: usize) {
+        self.debug.latch_tab_stop_count(count);
+    }
+
+    pub(crate) fn has_debug_snapshot(&self) -> bool {
+        self.debug.has_snapshot()
+    }
+
+    pub(crate) fn debug_tree_json(&self, tab_stop_count: Option<usize>) -> Option<String> {
+        self.debug.to_json(tab_stop_count)
     }
 }
 

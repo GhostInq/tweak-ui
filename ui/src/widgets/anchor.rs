@@ -3,8 +3,9 @@
 use std::{cell::RefCell, collections::HashMap, mem, panic::Location, rc::Rc};
 
 use gpui_kit::{
-    AnyElement, App, Bounds, Context, Element, ElementId, FocusHandle, Global, GlobalElementId, InspectorElementId, InteractiveElement,
-    Interactivity, IntoElement, LayoutId, Pixels, StatefulInteractiveElement, StyleRefinement, Styled, Window, WindowId,
+    AnyElement, App, BorrowAppContext, Bounds, Context, Element, ElementId, FocusHandle, Global, GlobalElementId, InspectorElementId,
+    InteractiveElement, Interactivity, IntoElement, LayoutId, Pixels, StatefulInteractiveElement, StyleRefinement, Styled, Window,
+    WindowId,
 };
 
 /// A name the app declares as a const; `item` tells a list's rows or a select's options apart.
@@ -56,20 +57,50 @@ impl Target {
 }
 
 #[derive(Default)]
-struct Targets(HashMap<WindowId, Rc<RefCell<Target>>>);
+struct Targets {
+    windows: HashMap<WindowId, Rc<RefCell<Target>>>,
+    active: bool,
+}
 
 impl Global for Targets {}
+
+impl Targets {
+    fn sync(&mut self) {
+        self.active = self.windows.values().any(|target| {
+            let target = target.borrow();
+            target.anchor.is_some() || target.blocks
+        });
+    }
+}
 
 /// The window's target, for its one runner `cx`, until it is released.
 pub fn target<T: 'static>(window: &Window, cx: &mut Context<T>) -> Rc<RefCell<Target>> {
     let (id, target) = (window.window_handle().window_id(), Rc::default());
-    cx.default_global::<Targets>().0.insert(id, Rc::clone(&target));
-    cx.on_release(move |_, cx| drop(cx.default_global::<Targets>().0.remove(&id))).detach();
+    let targets = cx.default_global::<Targets>();
+    targets.windows.insert(id, Rc::clone(&target));
+    targets.sync();
+    cx.on_release(move |_, cx| {
+        let targets = cx.default_global::<Targets>();
+        targets.windows.remove(&id);
+        targets.sync();
+    })
+    .detach();
     target
 }
 
+/// Recomputes whether any window has an active tour target or blocking step.
+pub fn sync(cx: &mut App) {
+    if cx.has_global::<Targets>() {
+        cx.update_global::<Targets, _>(|targets, _| targets.sync());
+    }
+}
+
 fn of(window: &Window, cx: &App) -> Option<Rc<RefCell<Target>>> {
-    cx.try_global::<Targets>()?.0.get(&window.window_handle().window_id()).cloned()
+    let targets = cx.try_global::<Targets>()?;
+    if !targets.active {
+        return None;
+    }
+    targets.windows.get(&window.window_handle().window_id()).cloned()
 }
 
 /// `press`, a control's work, then the runner told if the focus was in its target before: a pick moves it on.
@@ -168,7 +199,14 @@ impl Element for AnchorNode {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let Some(target) = of(window, cx).filter(|target| target.borrow().anchor == Some(self.anchor)) else {
+        let target = cx.try_global::<Targets>().and_then(|targets| {
+            if !targets.active {
+                return None;
+            }
+            let target = targets.windows.get(&window.window_handle().window_id())?;
+            (target.borrow().anchor == Some(self.anchor)).then(|| Rc::clone(target))
+        });
+        let Some(target) = target else {
             self.element.prepaint(window, cx);
             return;
         };

@@ -5,6 +5,8 @@
 //! [`crate::Window::debug_a11y_tree_json`]). In `cfg(debug_assertions)` builds,
 //! we capture extra info.
 
+use std::time::SystemTime;
+
 use accesskit::{Action, NodeId, TreeUpdate};
 use collections::FxHashMap;
 
@@ -14,15 +16,17 @@ use crate::{Pixels, SharedString, Size};
 pub(crate) struct FrameDebugInfo {
     pub viewport_size: Size<Pixels>,
     pub scale_factor: f32,
-    pub tab_stop_count: usize,
+    pub tab_stop_count: Option<usize>,
+    pub window_frame: u64,
 }
 
 struct CapturedFrame {
-    rendered_at: String,
+    rendered_at: SystemTime,
     frame_number: u64,
+    window_frame: u64,
     window_title: Option<SharedString>,
     node_count: usize,
-    tab_stop_count: usize,
+    tab_stop_count: Option<usize>,
     viewport_size: Size<Pixels>,
     scale_factor: f32,
 }
@@ -55,6 +59,8 @@ pub(crate) struct NodeCreator {
 
 #[derive(Default)]
 pub(crate) struct A11yDebug {
+    /// Fork: opt out of per-frame debug retention; enabled by default so `debug_a11y_tree_json()` works out of the box.
+    disabled: bool,
     last_tree_update: Option<TreeUpdate>,
     last_gpui_focus: Option<NodeId>,
     last_active_descendant: Option<NodeId>,
@@ -68,6 +74,46 @@ pub(crate) struct A11yDebug {
 }
 
 impl A11yDebug {
+    pub(crate) fn is_enabled(&self) -> bool {
+        !self.disabled
+    }
+
+    pub(crate) fn set_enabled(&mut self, enabled: bool) {
+        self.disabled = !enabled;
+        if self.disabled {
+            self.last_tree_update = None;
+            self.last_gpui_focus = None;
+            self.last_active_descendant = None;
+            self.last_frame = None;
+            #[cfg(debug_assertions)]
+            self.last_node_info.clear();
+        }
+    }
+
+    pub(crate) fn needs_tab_stop_latch(&self, current_window_frame: u64) -> bool {
+        self.last_frame
+            .as_ref()
+            .is_some_and(|frame| frame.tab_stop_count.is_none() && frame.window_frame < current_window_frame)
+    }
+
+    pub(crate) fn needs_tab_stop_count(&self) -> bool {
+        self.last_frame
+            .as_ref()
+            .is_some_and(|frame| frame.tab_stop_count.is_none())
+    }
+
+    pub(crate) fn latch_tab_stop_count(&mut self, count: usize) {
+        if let Some(frame) = &mut self.last_frame
+            && frame.tab_stop_count.is_none()
+        {
+            frame.tab_stop_count = Some(count);
+        }
+    }
+
+    pub(crate) fn has_snapshot(&self) -> bool {
+        self.last_tree_update.is_some()
+    }
+
     pub(crate) fn capture(
         &mut self,
         update: &TreeUpdate,
@@ -76,13 +122,17 @@ impl A11yDebug {
         window_title: Option<&SharedString>,
         frame: FrameDebugInfo,
     ) {
+        if self.disabled {
+            return;
+        }
         self.last_tree_update = Some(update.clone());
         self.last_gpui_focus = gpui_focus;
         self.last_active_descendant = active_descendant;
         self.frame_number += 1;
         self.last_frame = Some(CapturedFrame {
-            rendered_at: chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, false),
+            rendered_at: SystemTime::now(),
             frame_number: self.frame_number,
+            window_frame: frame.window_frame,
             window_title: window_title.cloned(),
             node_count: update.nodes.len(),
             tab_stop_count: frame.tab_stop_count,
@@ -93,12 +143,15 @@ impl A11yDebug {
 
     #[cfg(debug_assertions)]
     pub(crate) fn capture_node_info(&mut self, node_info: &FxHashMap<NodeId, NodeDebugInfo>) {
+        if self.disabled {
+            return;
+        }
         self.last_node_info = node_info.clone();
     }
 
     /// Serialize the last tree update to a readable JSON string. Node ids are
     /// replaced with short ephemeral ids (`a`, `b`, ..., `z`, `aa`, ...).
-    pub(crate) fn to_json(&self) -> Option<String> {
+    pub(crate) fn to_json(&self, tab_stop_count: Option<usize>) -> Option<String> {
         let update = self.last_tree_update.as_ref()?;
 
         let mut ephemeral: FxHashMap<NodeId, String> = FxHashMap::default();
@@ -132,12 +185,14 @@ impl A11yDebug {
         }
 
         let frame = self.last_frame.as_ref().map(|frame| {
+            let rendered_at = chrono::DateTime::<chrono::Local>::from(frame.rendered_at)
+                .to_rfc3339_opts(chrono::SecondsFormat::Millis, false);
             serde_json::json!({
-                "rendered_at": frame.rendered_at,
+                "rendered_at": rendered_at,
                 "frame_number": frame.frame_number,
                 "window_title": frame.window_title.as_ref().map(|title| title.to_string()),
                 "node_count": frame.node_count,
-                "tab_stop_count": frame.tab_stop_count,
+                "tab_stop_count": frame.tab_stop_count.or(tab_stop_count).unwrap_or(0),
                 "viewport_size": {
                     "width": frame.viewport_size.width.0,
                     "height": frame.viewport_size.height.0,
@@ -327,4 +382,62 @@ fn ephemeral_id(mut index: usize) -> String {
     }
     bytes.reverse();
     String::from_utf8(bytes).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use accesskit::{Node, Role, Tree};
+
+    fn sample_update() -> TreeUpdate {
+        let root = NodeId(1);
+        TreeUpdate {
+            nodes: vec![(root, Node::new(Role::Window))],
+            tree: Some(Tree::new(root)),
+            tree_id: accesskit::TreeId::ROOT,
+            focus: root,
+        }
+    }
+
+    #[test]
+    fn deferred_timestamp_and_tab_stop_count_serialize_on_demand() {
+        let mut debug = A11yDebug::default();
+        debug.capture(
+            &sample_update(),
+            Some(NodeId(1)),
+            None,
+            None,
+            FrameDebugInfo {
+                viewport_size: Size::default(),
+                scale_factor: 2.0,
+                tab_stop_count: None,
+                window_frame: 7,
+            },
+        );
+        let json: serde_json::Value =
+            serde_json::from_str(&debug.to_json(Some(4)).unwrap()).unwrap();
+        assert_eq!(json["frame"]["tab_stop_count"], 4);
+        assert_eq!(json["frame"]["frame_number"], 1);
+        assert!(json["frame"]["rendered_at"].as_str().is_some_and(|s| !s.is_empty()));
+
+        assert!(debug.needs_tab_stop_latch(8));
+        debug.latch_tab_stop_count(5);
+        assert!(!debug.needs_tab_stop_latch(8));
+        let json: serde_json::Value =
+            serde_json::from_str(&debug.to_json(Some(9)).unwrap()).unwrap();
+        assert_eq!(json["frame"]["tab_stop_count"], 5);
+    }
+
+    #[test]
+    fn opting_out_clears_and_skips_capture() {
+        let mut debug = A11yDebug::default();
+        debug.capture(&sample_update(), None, None, None, FrameDebugInfo::default());
+        assert!(debug.to_json(Some(1)).is_some());
+
+        debug.set_enabled(false);
+        assert!(debug.to_json(Some(1)).is_none());
+
+        debug.capture(&sample_update(), None, None, None, FrameDebugInfo::default());
+        assert!(debug.to_json(Some(1)).is_none());
+    }
 }

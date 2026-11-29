@@ -174,8 +174,6 @@ element!(Slider, root, stateful);
 impl RenderOnce for Slider {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let Self { id, name, low, value, range, steps, look, axis, label, muted, disabled, on_change, mut root } = self;
-        let caller = Focus::of(&mut root);
-        let (root, style) = bare(root);
         let held = window.use_keyed_state(id.clone(), cx, |_, cx| Held {
             grab: None,
             sent: None,
@@ -188,6 +186,31 @@ impl RenderOnce for Slider {
         let share = |value| share_of(range, steps, value);
         let chosen = low.map_or(Chosen::upto(share(value)), |low| Chosen::between(share(low), share(value)));
         let paint = Paint::of(chosen, muted, t);
+        let box_of = |root, cx: &App| {
+            told(ring(root, false, cx), 0, chosen, range, axis).map(|shown| match (look.length(steps, axis), axis) {
+                (None, _) => shown.w_full().h(px(look.thickness(control))),
+                (Some(length), Axis::Horizontal) => shown.flex_none().w(px(length)).h(px(look.thickness(control))),
+                (Some(length), Axis::Vertical) => shown.flex_none().h(px(length)).w(px(look.thickness(control))),
+            })
+        };
+        if disabled {
+            let (root, style) = bare(root);
+            // A press let go while it was off is not a drag when it is on again.
+            held.update(cx, |held, _| {
+                held.grab = None;
+                held.sent = None;
+            });
+            let paint_only = canvas(|_, _, _| (), move |bounds, (), window, _| look.paint(Frame { bounds, steps, axis }, &paint, window));
+            // A press of any button would focus it, as it is focusable.
+            return box_of(root, cx)
+                .child(paint_only.size_full())
+                .refine_style(&style)
+                .aria_disabled(true)
+                .tab_stop(false)
+                .on_any_mouse_down(|_, window, _| window.prevent_default());
+        }
+        let caller = Focus::of(&mut root);
+        let (root, style) = bare(root);
         held.update(cx, |held, _| {
             // A step drawn, a value from elsewhere or another grid: the next step starts from what is drawn.
             let kept = held.grid == (steps, range);
@@ -213,9 +236,6 @@ impl RenderOnce for Slider {
             move |bounds: Bounds<Pixels>, hitbox, window, _| {
                 let frame = Frame { bounds, steps, axis };
                 look.paint(frame, &paint, window);
-                if disabled {
-                    return;
-                }
                 window.set_cursor_style(CursorStyle::PointingHand, &hitbox);
 
                 if steps.is_some() {
@@ -251,11 +271,12 @@ impl RenderOnce for Slider {
                 });
                 window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
                     if phase == DispatchPhase::Bubble && event.pressed_button == Some(MouseButton::Left) {
+                        let Some(knob) = moved.read(cx).grab else {
+                            return;
+                        };
                         let share = look.share_at(event.position, frame);
-                        let moved_to = moved.update(cx, |held, _| held.grab.map(|knob| held.point(chosen, Some(knob), share, steps)));
-                        if let Some((_, to)) = moved_to {
-                            moves(to, window, cx);
-                        }
+                        let (_, to) = moved.update(cx, |held, _| held.point(chosen, Some(knob), share, steps));
+                        moves(to, window, cx);
                     }
                 });
                 // Capture: a release that something else stops still ends the drag.
@@ -271,20 +292,7 @@ impl RenderOnce for Slider {
             },
         );
         // The track fills the root, which has a size of its own until the caller gives it another.
-        let shown = told(ring(root, false, cx), 0, chosen, range, axis)
-            .map(|shown| match (look.length(steps, axis), axis) {
-                (None, _) => shown.w_full().h(px(look.thickness(control))),
-                (Some(length), Axis::Horizontal) => shown.flex_none().w(px(length)).h(px(look.thickness(control))),
-                (Some(length), Axis::Vertical) => shown.flex_none().h(px(length)).w(px(look.thickness(control))),
-            })
-            .child(element.size_full())
-            .refine_style(&style);
-        if disabled {
-            // A press let go while it was off is not a drag when it is on again.
-            held.update(cx, |held, _| held.grab = None);
-            // A press of any button would focus it, as it is focusable.
-            return shown.aria_disabled(true).tab_stop(false).on_any_mouse_down(|_, window, _| window.prevent_default());
-        }
+        let shown = box_of(root, cx).child(element.size_full()).refine_style(&style);
         let knobs = if chosen.ranged { 2 } else { 1 };
         let grabbed = held.read(cx).grab.is_some();
         // One for each knob, whichever of them is held or has the keyboard.

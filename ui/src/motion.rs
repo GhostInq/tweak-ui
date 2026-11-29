@@ -6,7 +6,10 @@ use std::time::Duration;
 
 use gpui_kit::{
     App, Hsla, Rgba, Window,
-    base::{Easing, IterationCount, Presence, PresenceSample, ReducedMotion, Timing, Transition, TransitionId, transition},
+    base::{
+        Easing, IterationCount, MotionStatus, Presence, PresencePhase, PresenceSample, ReducedMotion, Timing, Transition, TransitionId,
+        transition,
+    },
 };
 use tweak_theme::Motion;
 
@@ -78,11 +81,24 @@ fn entering(id: impl Into<TransitionId>, kind: Kind, window: &mut Window, cx: &m
     presence(id, true, kind, window, cx).progress
 }
 
+/// Motion at `none`: everything is where it is going at once, so the engine, which keeps a state under each element and
+/// allocates to find it on every frame, is not asked.
+fn off(cx: &App) -> bool {
+    tokens(cx).motion == Motion::None
+}
+
 fn presence(id: impl Into<TransitionId>, on: bool, kind: Kind, window: &mut Window, cx: &mut App) -> PresenceSample {
+    if off(cx) {
+        let (phase, progress) = if on { (PresencePhase::Present, 1.) } else { (PresencePhase::Absent, 0.) };
+        return PresenceSample { phase, progress, status: MotionStatus::Finished };
+    }
     Presence::new(id, on).transition(transition_of(tokens(cx).motion, kind)).sample(window, cx)
 }
 
 fn toward(id: impl Into<TransitionId>, target: f32, kind: Kind, window: &mut Window, cx: &mut App) -> f32 {
+    if off(cx) {
+        return target;
+    }
     transition(id, target, transition_of(tokens(cx).motion, kind), window, cx)
 }
 
@@ -200,6 +216,46 @@ mod tests {
         let (fade, slide) = quarter_in(Motion::Full, false);
         assert!(running(fade) && running(slide), "{fade} {slide}");
         assert_eq!(quarter_in(Motion::None, false), (1., 1.));
+    }
+
+    /// What `present` says as a view is drawn toward `on`.
+    struct Comes {
+        on: bool,
+        seen: Option<PresenceSample>,
+    }
+
+    impl Render for Comes {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            self.seen = Some(present("comes", self.on, window, cx));
+            div().id("comes")
+        }
+    }
+
+    /// What `present` says in the frame after the view is turned `on`, at the level `motion`.
+    fn after_turning(motion: Motion, on: bool) -> PresenceSample {
+        let mut cx: TestAppContext = app();
+        cx.update(|cx| set_knobs(cx, Knobs { motion, ..Knobs::default() }));
+        let window = window_of(&mut cx, move |_| Comes { on: !on, seen: None });
+        draw(&mut cx, window);
+        // What was there has finished entering.
+        cx.executor().advance_clock(Duration::from_secs(1));
+        draw(&mut cx, window);
+        let view = window.downcast::<Comes>().unwrap();
+        view.update(&mut cx, |view, _, cx| {
+            view.on = on;
+            cx.notify();
+        })
+        .unwrap();
+        draw(&mut cx, window);
+        view.read_with(&cx, |view, _| view.seen.unwrap()).unwrap()
+    }
+
+    #[test]
+    fn at_none_an_element_is_there_or_gone_at_once_and_otherwise_it_takes_its_time_to_leave() {
+        let (entered, left) = (after_turning(Motion::None, true), after_turning(Motion::None, false));
+        assert!(entered.should_render() && entered.progress == 1.);
+        assert!(!left.should_render() && left.progress == 0., "no exit to wait for: {left:?}");
+        assert!(after_turning(Motion::Full, false).should_render(), "but a full motion keeps it for its exit");
     }
 
     #[test]

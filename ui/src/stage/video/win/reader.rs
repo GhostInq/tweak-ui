@@ -28,12 +28,20 @@ struct Layout {
     stride: u32,
 }
 
+pub enum Step {
+    Keep,
+    Skip,
+    Stop,
+}
+
 pub struct Reader {
     reader: IMFSourceReader,
     pub pool: Pool,
     layout: Layout,
     /// When the last frame read stops showing: a pass's length, which a longer audio track does not stretch.
     pub end: Duration,
+    /// True once at least one sample has been observed in the current pass.
+    pub saw_sample: bool,
     // Last, so it outlives the reader above.
     _runtime: Runtime,
 }
@@ -47,11 +55,11 @@ impl Reader {
             Err(_) => configure(file, None)?,
         };
         let pool = Pool::new(device).map_err(|e| format!("cannot use the window's device: {e}"))?;
-        Ok(Reader { layout: layout_of(&reader)?, end: Duration::ZERO, reader, pool, _runtime: runtime })
+        Ok(Reader { layout: layout_of(&reader)?, end: Duration::ZERO, saw_sample: false, reader, pool, _runtime: runtime })
     }
 
-    /// The next frame and when it is due in its pass, or `None` at the end of the clip.
-    pub fn read(&mut self) -> Result<Option<(Duration, Texture)>, String> {
+    /// The next kept frame and when it is due in its pass, or `None` at end or cancellation.
+    pub fn read(&mut self, mut step: impl FnMut(Duration) -> Step) -> Result<Option<(Duration, Texture)>, String> {
         loop {
             let (mut flags, mut ticks, mut sample) = (0u32, 0i64, None::<IMFSample>);
             // SAFETY: a live reader; the outputs outlive the call.
@@ -69,7 +77,17 @@ impl Reader {
                 // SAFETY: a live sample.
                 let lasts = unsafe { sample.GetSampleDuration() }.unwrap_or(0);
                 self.end = at + Duration::from_nanos(lasts.max(0) as u64 * 100);
-                return self.picture(&sample).map(|texture| Some((at, texture))).map_err(|e| format!("cannot copy a video frame: {e}"));
+                self.saw_sample = true;
+                match step(at) {
+                    Step::Keep => {
+                        return self
+                            .picture(&sample)
+                            .map(|texture| Some((at, texture)))
+                            .map_err(|e| format!("cannot copy a video frame: {e}"));
+                    }
+                    Step::Skip => continue,
+                    Step::Stop => return Ok(None),
+                }
             }
             if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
                 return Ok(None);

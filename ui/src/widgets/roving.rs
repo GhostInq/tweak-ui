@@ -3,13 +3,15 @@
 use std::rc::Rc;
 
 use gpui_kit::{App, Div, ElementId, FocusHandle, InteractiveElement, Stateful, Window};
+use rustc_hash::FxHashMap;
 
 use super::control::Press;
 
 pub(super) type OnPick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
-/// A focus handle per item, kept under the collection's `id` and the item's own, so a reordered item keeps its focus.
-/// The tab stop is the item focused, else `rest`: Tab leaves from where the keys moved, and comes back to `rest`.
+/// A focus handle per item, kept under the collection's `id` and pruned of removed items each render, so a reordered
+/// item keeps its focus while a deleted one drops it. The tab stop is the item focused, else `rest`: Tab leaves from
+/// where the keys moved, and comes back to `rest`.
 pub(super) fn stops(
     id: ElementId,
     items: impl IntoIterator<Item = ElementId>,
@@ -17,8 +19,22 @@ pub(super) fn stops(
     window: &mut Window,
     cx: &mut App,
 ) -> Vec<FocusHandle> {
-    let handles: Vec<FocusHandle> = window.with_id(id, |window| {
-        items.into_iter().map(|item| window.use_keyed_state(item, cx, |_, cx| cx.focus_handle()).read(cx).clone()).collect()
+    let state = window.use_keyed_state((id, "roving"), cx, |_, _| FxHashMap::<ElementId, FocusHandle>::default());
+    let handles: Vec<FocusHandle> = state.update(cx, |map, cx| {
+        if map.is_empty() {
+            return items.into_iter().map(|item| map.entry(item).or_insert_with(|| cx.focus_handle()).clone()).collect();
+        }
+        let mut next = FxHashMap::with_capacity_and_hasher(map.len(), Default::default());
+        let handles = items
+            .into_iter()
+            .map(|item| {
+                let handle = map.remove(&item).or_else(|| next.get(&item).cloned()).unwrap_or_else(|| cx.focus_handle());
+                next.insert(item, handle.clone());
+                handle
+            })
+            .collect();
+        *map = next;
+        handles
     });
     let last = handles.len().saturating_sub(1);
     let stop = rest.map(|rest| handles.iter().position(|handle| handle.is_focused(window)).unwrap_or(rest.min(last)));
@@ -58,4 +74,56 @@ pub(super) fn pick_item(item: Stateful<Div>, handle: &FocusHandle, index: usize,
         focus.focus(window, cx);
         on_pick(index, window, cx);
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::RefCell, rc::Rc};
+
+    use gpui_kit::{AppContext, Context, ElementId, FocusHandle, InteractiveElement, IntoElement, ParentElement, Render, Window, div};
+
+    use super::stops;
+    use crate::testing::{app, draw, window_of};
+
+    struct View {
+        items: Rc<RefCell<Vec<&'static str>>>,
+        seen: Rc<RefCell<Vec<FocusHandle>>>,
+    }
+
+    impl Render for View {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let handles = stops("group".into(), self.items.borrow().iter().copied().map(ElementId::from), Some(0), window, cx);
+            *self.seen.borrow_mut() = handles.clone();
+            div().children(handles.iter().enumerate().map(|(at, handle)| div().id(("item", at)).track_focus(handle)))
+        }
+    }
+
+    #[test]
+    fn stops_keep_reordered_handles_and_prune_removed_ones() {
+        let mut cx = app();
+        let items = Rc::new(RefCell::new(vec!["a", "b", "c"]));
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let window = window_of(&mut cx, {
+            let (items, seen) = (items.clone(), seen.clone());
+            move |_| View { items, seen }
+        });
+        draw(&mut cx, window);
+        let initial = seen.borrow().clone();
+        assert_eq!(initial.len(), 3);
+
+        // Reorder and drop "b": "c" and "a" keep their handles, "b" is pruned.
+        *items.borrow_mut() = vec!["c", "a"];
+        cx.update_window(window, |_, window, _| window.refresh()).unwrap();
+        draw(&mut cx, window);
+        assert_eq!(*seen.borrow(), vec![initial[2].clone(), initial[0].clone()]);
+
+        // Re-adding "b" allocates a fresh handle rather than resurrecting the pruned one.
+        *items.borrow_mut() = vec!["c", "a", "b"];
+        cx.update_window(window, |_, window, _| window.refresh()).unwrap();
+        draw(&mut cx, window);
+        let after = seen.borrow().clone();
+        assert_eq!(after[0], initial[2]);
+        assert_eq!(after[1], initial[0]);
+        assert_ne!(after[2], initial[1]);
+    }
 }

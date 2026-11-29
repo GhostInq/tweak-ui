@@ -59,7 +59,7 @@ impl Tip {
 
     /// Whether it has anything to say: not while the text it is for is whole.
     fn worth(&self) -> bool {
-        self.cut.as_ref().is_none_or(|layout| layout.text() != *self.text)
+        self.cut.as_ref().is_none_or(TextLayout::is_truncated)
     }
 }
 

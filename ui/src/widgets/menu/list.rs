@@ -87,14 +87,17 @@ impl ParentElement for ListBox {
 impl RenderOnce for ListBox {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let Self { root: mut list, current, mut entries, pop, driven, anchor, role } = self;
-        let rows = entries.iter_mut().filter_map(|entry| match entry {
-            Entry::Row(row) => Some(id_of(row)),
-            Entry::Other(_) => None,
-        });
+        let list_id = id_of(&mut list);
         let rest = pop.is_none().then(|| current.unwrap_or(0));
         let handles = match driven {
             true => Vec::new(),
-            false => roving::stops(id_of(&mut list), rows.collect::<Vec<_>>(), rest, window, cx),
+            false => {
+                let rows = entries.iter_mut().filter_map(|entry| match entry {
+                    Entry::Row(row) => Some(id_of(row)),
+                    Entry::Other(_) => None,
+                });
+                roving::stops(list_id, rows, rest, window, cx)
+            }
         };
         if let Some(handle) = handles.get(current.unwrap_or(0)).filter(|_| pop == Some(true)).cloned() {
             window.defer(cx, move |window, cx| handle.focus(window, cx));

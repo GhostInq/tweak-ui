@@ -19,8 +19,9 @@ use gpui_kit::{
 use tweak_theme::accent_of;
 
 use super::{Current, Media, Picked, tokens};
+pub(crate) use ground::paint_grid;
 use picture::Picture;
-use video::{Playing, Surface};
+use video::{Cap, Playing, Surface};
 
 /// A blur dragged on its slider or a window being resized settles before the file is read again.
 const SETTLE: Duration = Duration::from_millis(120);
@@ -31,6 +32,7 @@ const GROUND: &str = "ground";
 pub struct Stage {
     /// The media the theme names, shown or being opened.
     media: Option<Media<Hsla>>,
+    cap: Cap,
     drawn: Drawn,
     /// The file `drawn` shows, and whether as a video.
     source: Option<Source>,
@@ -56,7 +58,8 @@ impl Stage {
             cx.observe_window_visibility(window, |stage, _, window, cx| stage.pace(window, cx)),
             cx.observe_window_bounds(window, |stage, window, cx| stage.refit(window, cx)),
         ];
-        let mut stage = Self { media: None, drawn: Drawn::Nothing, source: None, _load: None, _pace: None, _watch: watch };
+        let mut stage =
+            Self { media: None, cap: Cap::new(15), drawn: Drawn::Nothing, source: None, _load: None, _pace: None, _watch: watch };
         stage.sync(window, cx);
         stage
     }
@@ -64,10 +67,19 @@ impl Stage {
     /// Follows the theme: a new file is opened, a new blur made again, a new dim only drawn.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let wanted = tokens(cx).stage.media.clone();
+        let prev_fps = self.media.as_ref().map(|media| media.fps);
+        let next_fps = wanted.as_ref().map(|media| media.fps);
+        if let Some(media) = &wanted {
+            self.cap.set(media.fps);
+        }
         let made_of = |media: &Option<Media<Hsla>>| media.as_ref().map(|media| (source(media), if media.video { 0. } else { media.blur }));
         let remake = made_of(&wanted) != made_of(&self.media);
         self.media = wanted;
         if !remake {
+            if prev_fps != next_fps && matches!(self.drawn, Drawn::Video(_)) {
+                self._pace = None;
+                self.pace(window, cx);
+            }
             return;
         }
         match self.media.clone() {
@@ -87,13 +99,14 @@ impl Stage {
         let (scale, area) = (window.scale_factor(), area(window));
         // Read here: the window's GPU, which a decoder needs, is the UI thread's.
         let device = video::device(window);
+        let cap = self.cap.clone();
         self._load = Some(cx.spawn_in(window, async move |stage, cx| {
             if !fresh {
                 cx.background_executor().timer(SETTLE).await;
             }
             let path = media.path.clone();
             let (drawn, accent) = if media.video {
-                match cx.background_spawn(async move { video::open(Path::new(&*path), device) }).await {
+                match cx.background_spawn(async move { video::open(Path::new(&*path), device, cap) }).await {
                     Ok((playing, thumbnail)) => (Drawn::Video(playing), Some(accent_of(&thumbnail))),
                     Err(error) => (Drawn::Nothing, err(error)),
                 }

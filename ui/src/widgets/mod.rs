@@ -27,6 +27,7 @@ mod text;
 mod tip;
 mod toast;
 
+pub(crate) use anchor::sync as sync_anchor;
 pub use anchor::{Anchor, Anchored, Pressed, Target, anchor, target};
 pub use button::{Size, Variant, button, icon, icon_button, pressable, toggle};
 pub use clipped::{Clipped, clipped, keycap, keycap_button};

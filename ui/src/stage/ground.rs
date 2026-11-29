@@ -23,20 +23,23 @@ pub(super) fn paint(id: ElementId, look: &Arc<StageLook<Hsla>>, bounds: Bounds<P
                 y += px(step);
             }
         }
-        Some(Pattern::Grid { step, color }) => {
-            let mut x = bounds.left() + px(step - 1.);
-            while x < bounds.right() {
-                window.paint_quad(fill(Bounds::new(point(x, bounds.top()), size(px(1.), bounds.size.height)), color));
-                x += px(step);
-            }
-            let mut y = bounds.top() + px(step - 1.);
-            while y < bounds.bottom() {
-                window.paint_quad(fill(Bounds::new(point(bounds.left(), y), size(bounds.size.width, px(1.))), color));
-                y += px(step);
-            }
-        }
+        Some(Pattern::Grid { step, color }) => paint_grid(window, bounds, step, color),
         None => {}
     });
+}
+
+/// A 1 px line every `step` px over `bounds`: GPUI has no repeating backgrounds.
+pub(crate) fn paint_grid(window: &mut Window, bounds: Bounds<Pixels>, step: f32, color: Hsla) {
+    let mut x = bounds.left() + px(step - 1.);
+    while x < bounds.right() {
+        window.paint_quad(fill(Bounds::new(point(x, bounds.top()), size(px(1.), bounds.size.height)), color));
+        x += px(step);
+    }
+    let mut y = bounds.top() + px(step - 1.);
+    while y < bounds.bottom() {
+        window.paint_quad(fill(Bounds::new(point(bounds.left(), y), size(bounds.size.width, px(1.))), color));
+        y += px(step);
+    }
 }
 
 /// Takes the picture under `id` out of the atlas: the stage shows media.
@@ -167,4 +170,59 @@ fn erf(x: f32) -> f32 {
     let r = 1. + (0.278393 + (0.230389 + (0.000972 + 0.078108 * a) * a) * a) * a;
     let r2 = r * r;
     x.signum() * (1. - 1. / (r2 * r2))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::RefCell, rc::Rc, sync::Arc};
+
+    use gpui_kit::{Context, ElementId, IntoElement, Render, RenderImage, Styled, Window, canvas};
+    use tweak_theme::{Knobs, Motion, Stage, Surface};
+
+    use super::*;
+    use crate::{testing, tokens};
+
+    struct GroundView(Rc<RefCell<Option<Arc<RenderImage>>>>);
+
+    impl Render for GroundView {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let look = tokens(cx).stage.clone();
+            let seen = self.0.clone();
+            canvas(
+                |_, _, _| (),
+                move |bounds, _, window, _| {
+                    let id = ElementId::from("ground");
+                    paint(id.clone(), &look, bounds, window);
+                    *seen.borrow_mut() = window.with_global_id(id, |id, window| {
+                        window.with_element_state(id, |ground: Option<Option<Ground>>, _| {
+                            let ground = ground.flatten();
+                            let image = ground.as_ref().map(|g| g.image.clone());
+                            (image, ground)
+                        })
+                    });
+                },
+            )
+            .size_full()
+        }
+    }
+
+    #[test]
+    fn ground_keeps_its_image_across_non_stage_edits() {
+        let mut cx = testing::app();
+        let seen = Rc::new(RefCell::new(None));
+        let slot = seen.clone();
+        let window = testing::window_of(&mut cx, move |_| GroundView(slot));
+        testing::draw(&mut cx, window);
+        let first = seen.borrow().clone().expect("Clean stage produces a ground image");
+
+        cx.update(|cx| testing::set_knobs(cx, Knobs { motion: Motion::None, surface: Surface::Glass, radius: 4., ..Knobs::default() }));
+        testing::draw(&mut cx, window);
+        let second = seen.borrow().clone().unwrap();
+        assert!(Arc::ptr_eq(&first, &second), "non-stage edits must keep the atlas image");
+
+        cx.update(|cx| testing::set_knobs(cx, Knobs { stage: Stage::Noisy, ..Knobs::default() }));
+        testing::draw(&mut cx, window);
+        let third = seen.borrow().clone().unwrap();
+        assert!(!Arc::ptr_eq(&second, &third), "stage edit must rebuild the ground image");
+    }
 }

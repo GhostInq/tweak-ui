@@ -9,8 +9,8 @@ use std::{path::Path, sync::mpsc::Sender, time::Duration};
 use gpui_kit::{Bounds, Pixels, Window};
 use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11Texture2D};
 
-use super::Sink;
-use reader::Reader;
+use super::{Pacer, Sink};
+use reader::{Reader, Step};
 
 /// A texture of the decoder's pool, back in it once dropped.
 pub use pool::Texture as Held;
@@ -36,11 +36,23 @@ pub fn decode(path: &Path, device: Device, frames: Sink, ready: Sender<Result<Ve
         Ok(reader) => reader,
         Err(error) => return drop(ready.send(Err(error))),
     };
-    let (mut ready, mut looped) = (Some(ready), Duration::ZERO);
+    let (mut ready, mut looped, mut pacer) = (Some(ready), Duration::ZERO, Pacer::default());
     loop {
-        let mut in_pass = false;
+        reader.saw_sample = false;
+        reader.end = Duration::ZERO;
         loop {
-            match reader.read() {
+            if !frames.wait_due(&pacer) {
+                return;
+            }
+            match reader.read(|at| {
+                if !frames.is_alive() {
+                    Step::Stop
+                } else if pacer.accept(looped + at, frames.interval()) {
+                    Step::Keep
+                } else {
+                    Step::Skip
+                }
+            }) {
                 Ok(Some((at, texture))) => {
                     if let Some(ready) = ready.take()
                         && ready.send(Ok(reader.pool.grid(texture.get(), bt709))).is_err()
@@ -48,7 +60,6 @@ pub fn decode(path: &Path, device: Device, frames: Sink, ready: Sender<Result<Ve
                         return;
                     }
                     let size = pool::size_of(texture.get());
-                    in_pass = true;
                     if frames.send((looped + at, (texture, size))).is_err() {
                         return;
                     }
@@ -57,8 +68,15 @@ pub fn decode(path: &Path, device: Device, frames: Sink, ready: Sender<Result<Ve
                 Err(error) => return drop(ready.map(|ready| ready.send(Err(error)))),
             }
         }
-        if !in_pass {
+        if !frames.is_alive() {
+            return;
+        }
+        if !reader.saw_sample {
             return drop(ready.map(|ready| ready.send(Err("no video frame".into()))));
+        }
+        // A zero-span pass (still clip / zero duration) cannot advance loop timestamps; stop once shown.
+        if reader.end.is_zero() {
+            return;
         }
         looped += reader.end;
         if reader.rewind().is_err() {

@@ -1101,6 +1101,7 @@ pub(crate) struct PaintIndex {
     mouse_listeners_index: usize,
     input_handlers_index: usize,
     cursor_styles_index: usize,
+    window_control_hitboxes_index: usize,
     accessed_element_states_index: usize,
     tab_handle_index: usize,
     line_layout_index: LineLayoutIndex,
@@ -3986,6 +3987,11 @@ impl Window {
         self.invalidator.set_phase(DrawPhase::Focus);
         let previous_focus_path = self.rendered_frame.focus_path();
         let previous_window_active = self.rendered_frame.window_active;
+        // Fork: if a11y turned off before this frame, latch the old frame's tab-stop count before dropping it.
+        if self.a11y.needs_debug_tab_stop_latch(self.frame_number) {
+            let count = self.rendered_frame.tab_stops.tab_stop_count();
+            self.a11y.latch_debug_tab_stop_count(count);
+        }
         mem::swap(&mut self.rendered_frame, &mut self.next_frame);
         self.scene_animation_interval
             .set(self.rendered_frame.scene.animation_frame_interval());
@@ -4260,11 +4266,16 @@ impl Window {
 
         if a11y_active_start_of_frame {
             // Harvest frame metadata for the debug dump while the live window
-            // and frame are still in scope.
-            let frame_info = crate::window::a11y::debug::FrameDebugInfo {
-                viewport_size: self.viewport_size,
-                scale_factor: self.scale_factor,
-                tab_stop_count: self.next_frame.tab_stops.tab_stop_count(),
+            // and frame are still in scope, skipping the tab-stop sort unless asked.
+            let frame_info = if self.a11y.captures_debug() {
+                crate::window::a11y::debug::FrameDebugInfo {
+                    viewport_size: self.viewport_size,
+                    scale_factor: self.scale_factor,
+                    tab_stop_count: None,
+                    window_frame: self.frame_number,
+                }
+            } else {
+                Default::default()
             };
             // clear the builder state regardless
             let tree_update = self.a11y.end_frame(frame_info);
@@ -4566,6 +4577,7 @@ impl Window {
             mouse_listeners_index: self.next_frame.mouse_listeners.len(),
             input_handlers_index: self.next_frame.input_handlers.len(),
             cursor_styles_index: self.next_frame.cursor_styles.len(),
+            window_control_hitboxes_index: self.next_frame.window_control_hitboxes.len(),
             accessed_element_states_index: self.next_frame.accessed_element_states.len(),
             tab_handle_index: self.next_frame.tab_stops.paint_index(),
             line_layout_index: self.text_system.layout_index(),
@@ -4584,6 +4596,13 @@ impl Window {
         self.next_frame.cursor_styles.extend(
             self.rendered_frame.cursor_styles
                 [range.start.cursor_styles_index..range.end.cursor_styles_index]
+                .iter()
+                .cloned(),
+        );
+        // Fork: a replayed view keeps its title bar's drag and caption areas, or the window stops moving.
+        self.next_frame.window_control_hitboxes.extend(
+            self.rendered_frame.window_control_hitboxes
+                [range.start.window_control_hitboxes_index..range.end.window_control_hitboxes_index]
                 .iter()
                 .cloned(),
         );
@@ -5248,6 +5267,10 @@ impl Window {
         nose: NoseShape,
     ) {
         self.invalidator.debug_assert_paint();
+        // Fork: skip mask/bounds setup when no outer shadows exist.
+        if !shadows.iter().any(|shadow| !shadow.inset) {
+            return;
+        }
 
         let scale_factor = self.scale_factor();
         let content_mask = self.snapped_content_mask();
@@ -5307,6 +5330,10 @@ impl Window {
         nose: NoseShape,
     ) {
         self.invalidator.debug_assert_paint();
+        // Fork: skip mask/bounds setup when no inset shadows exist.
+        if !shadows.iter().any(|shadow| shadow.inset) {
+            return;
+        }
 
         let scale_factor = self.scale_factor();
         let content_mask = self.snapped_content_mask();
@@ -7900,7 +7927,20 @@ impl Window {
 
     /// Debug representation of the last frame's accessibility information.
     pub fn debug_a11y_tree_json(&self) -> Option<String> {
-        self.a11y.debug_tree_json()
+        if !self.a11y.has_debug_snapshot() {
+            return None;
+        }
+        let tab_stops = self
+            .a11y
+            .needs_debug_tab_stop_count()
+            .then(|| self.rendered_frame.tab_stops.tab_stop_count());
+        self.a11y.debug_tree_json(tab_stops)
+    }
+
+    /// Fork: whether each accessibility frame retains its tree and metadata for [`Self::debug_a11y_tree_json`].
+    /// Enabled by default; disable when not inspecting the JSON dump to avoid per-frame clones.
+    pub fn capture_a11y_debug(&mut self, capture: bool) {
+        self.a11y.set_debug_capture(capture);
     }
 
     /// Register a listener for an accessibility action on a specific node.

@@ -1,12 +1,14 @@
 //! Text on one line that is cut with an ellipsis where its box is too narrow, and says all of it in a tip, only then.
 
 use gpui_kit::{
-    App, Div, ElementId, FontWeight, IntoElement, SharedString, Stateful, Styled, StyledText, Window, base::StyledExt, div, prelude::*, px,
+    App, Div, ElementId, FontWeight, IntoElement, Role as Aria, SharedString, Stateful, Styled, StyledText, Window, base::StyledExt, div,
+    prelude::*, px,
 };
 
 use crate::{
     Radius, Text, tokens,
     widgets::{
+        control::ring,
         forward::{bare, element},
         text::styled,
         tip::{WithTip, tip},
@@ -53,6 +55,15 @@ pub fn keycap(id: impl Into<ElementId>, text: impl Into<SharedString>, cx: &App)
         .rounded(t.radius(Radius::Sm))
         .border_1()
         .border_color(t.color.stroke_2)
-        .bg(t.color.hover)
+        .bg(t.color.hover.opacity(0.4))
         .text_color(t.color.text_2)
+}
+
+/// A `keycap` that binds a key when pressed: a button named `name`, with a ring, a pointer and a stronger border
+/// under it. Its press is `on_press`.
+pub fn keycap_button(id: impl Into<ElementId>, text: impl Into<SharedString>, name: impl Into<SharedString>, cx: &App) -> Clipped {
+    let stroke = tokens(cx).color.stroke_3;
+    ring(keycap(id, text, cx).role(Aria::Button).aria_label(name), false, cx)
+        .cursor_pointer()
+        .hover(move |style| style.border_color(stroke))
 }

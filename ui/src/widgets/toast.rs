@@ -180,6 +180,7 @@ impl Toasts {
             focused: false,
             back: None,
             state: ToastStackState::default(),
+            fresh: true,
             focus: cx.focus_handle(),
             next: 0,
             spot: Spot::default(),
@@ -245,6 +246,8 @@ struct Host {
     /// Where the focus was before it came into the stack: it goes back there when a press in the stack takes a toast away.
     back: Option<WeakFocusHandle>,
     state: ToastStackState,
+    /// `state` has no hover/expansion from an earlier stack, avoiding default reallocations when empty.
+    fresh: bool,
     focus: FocusHandle,
     next: u64,
     spot: Spot,
@@ -336,11 +339,14 @@ impl Render for Host {
         let now = cx.background_executor().now();
         self.advance(now);
         if self.manager.is_empty() {
-            // The pointer that was on the last stack is not on the next.
-            (self.state, self.held, self.focused) = (ToastStackState::default(), false, false);
-            self.wake = None;
+            if !std::mem::replace(&mut self.fresh, true) {
+                // The pointer that was on the last stack is not on the next.
+                (self.state, self.held, self.focused) = (ToastStackState::default(), false, false);
+                self.wake = None;
+            }
             return div().into_any_element();
         }
+        self.fresh = false;
         // The stack takes the focus in its draw: a frame more reads it, or a toast left held would never time out.
         if focused != std::mem::replace(&mut self.focused, focused) {
             window.request_animation_frame();

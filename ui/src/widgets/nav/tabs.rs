@@ -67,15 +67,29 @@ element!(Tabs, root, stateful);
 
 impl RenderOnce for Tabs {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { id, labels, current, on_pick, vertical, mut badges, root } = self;
+        let Self { id, labels, current, on_pick, vertical, badges, root } = self;
         let (root, style) = bare(root);
         let handles = roving::stops(id.clone(), labels.iter().cloned().map(ElementId::from), Some(current), window, cx);
+        let mut by_tab = if badges.is_empty() {
+            Vec::new()
+        } else {
+            let mut slots: Vec<Option<(SharedString, AnyElement)>> = std::iter::repeat_with(|| None).take(labels.len()).collect();
+            for (at, description, badge) in badges {
+                // Keep the first badge per tab index, matching linear scan order.
+                if let Some(slot) = slots.get_mut(at)
+                    && slot.is_none()
+                {
+                    *slot = Some((description, badge));
+                }
+            }
+            slots
+        };
         let t = tokens(cx);
         let c = t.color;
         let sizing = t.character.controls[Size::Md as usize];
         let tabs = labels.into_iter().zip(&handles).enumerate().map(|(index, (label, handle))| {
             let picked = index == current;
-            let badge = badges.iter().position(|(at, ..)| *at == index).map(|place| badges.swap_remove(place));
+            let badge = by_tab.get_mut(index).and_then(Option::take);
             let tab = styled(div(), Text::Label, t)
                 .id(label.clone())
                 .flex()
@@ -90,9 +104,9 @@ impl RenderOnce for Tabs {
                 .when(!picked, |tab| tab.hover(move |style| style.text_color(c.text_1)))
                 .map(|tab| if vertical { tab.justify_between().border_l_2() } else { tab.border_b_2() })
                 .child(label.clone());
-            let description = badge.as_ref().map(|(_, description, _)| description.clone());
+            let description = badge.as_ref().map(|(description, _)| description.clone());
             let tab = match badge {
-                Some((_, _, badge)) => tab.child(badge),
+                Some((_, badge)) => tab.child(badge),
                 None => tab,
             };
             let tab = control(tab, Aria::Tab, label, cx).aria_selected(picked);
