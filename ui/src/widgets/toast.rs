@@ -3,10 +3,14 @@
 //! the card, the host and what motion is allowed are the kit's. The host is made once where the window is composed and
 //! mounted once at its root, as `Dialogs` is.
 
-use std::{rc::Rc, time::Duration};
+use std::{
+    collections::HashMap,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use gpui_kit::{
-    Anchor, App, AppContext, Context, Div, Entity, FocusHandle, IntoElement, ParentElement, Render, RenderOnce, SharedString, Styled,
+    Anchor, App, AppContext, Context, Div, Entity, FocusHandle, IntoElement, ParentElement, Render, RenderOnce, SharedString, Styled, Task,
     WeakEntity, WeakFocusHandle, Window, anchored,
     base::{Toast as Root, ToastManager, ToastMotion, ToastOptions, ToastStack, ToastStackState, ToastTransitionStatus},
     deferred, div, point,
@@ -169,6 +173,11 @@ impl Toasts {
         let host = cx.new(|cx| Host {
             manager: ToastManager::new(motion(cx)),
             snaps: !full(cx),
+            clock: cx.background_executor().now(),
+            left: HashMap::new(),
+            wake: None,
+            held: false,
+            focused: false,
             back: None,
             state: ToastStackState::default(),
             focus: cx.focus_handle(),
@@ -223,6 +232,16 @@ struct Host {
     manager: ToastManager<u64, Toast>,
     /// The timing the manager was made with: it takes a new one while it holds nothing.
     snaps: bool,
+    /// What the manager's clock was told last, and the time each present toast has left on it: the manager keeps its
+    /// timers to itself, so they are kept in step here to know when the next one runs out.
+    clock: Instant,
+    left: HashMap<u64, Duration>,
+    /// The frame that comes when the next timer runs out, and when.
+    wake: Option<(Instant, Task<()>)>,
+    /// Whether the pointer or the focus held the stack at the last frame, and whether the focus was in it: the stack
+    /// writes its own flags as it draws, after the host has read them.
+    held: bool,
+    focused: bool,
     /// Where the focus was before it came into the stack: it goes back there when a press in the stack takes a toast away.
     back: Option<WeakFocusHandle>,
     state: ToastStackState,
@@ -251,6 +270,49 @@ impl Host {
         }
     }
 
+    /// The manager's clock to `now`, and `left` with it: its timers run only while a toast is present and nothing holds it.
+    /// The time since the last frame ran under the hold of that frame, as no frame comes while the stack is held.
+    fn advance(&mut self, now: Instant) {
+        let (elapsed, paused) = (now.saturating_duration_since(std::mem::replace(&mut self.clock, now)), self.held);
+        if !paused {
+            for left in self.left.values_mut() {
+                *left = left.saturating_sub(elapsed);
+            }
+        }
+        let advanced = self.manager.advance(now, paused);
+        let gone = advanced.ending.iter().chain(advanced.removed.iter().map(|(id, _)| id));
+        for id in gone {
+            self.left.remove(id);
+        }
+        for id in advanced.presented {
+            if let Some(timeout) = self.manager.get(&id).and_then(|toast| toast.timeout) {
+                self.left.insert(id, timeout);
+            }
+        }
+    }
+
+    /// Wakes the host when the first running timer ends, none while the stack is held: letting go of it repaints.
+    fn wake_at(&mut self, now: Instant, cx: &mut Context<Self>) {
+        let next = (!self.held)
+            .then(|| {
+                let present = self.manager.iter().filter(|(_, _, status)| *status == ToastTransitionStatus::Present);
+                present.filter_map(|(id, _, _)| self.left.get(id)).min().copied()
+            })
+            .flatten();
+        let Some(left) = next else {
+            self.wake = None;
+            return;
+        };
+        let due = now + left;
+        if self.wake.as_ref().is_none_or(|(at, _)| *at != due) {
+            let task = cx.spawn(async move |host, cx| {
+                cx.background_executor().timer(left).await;
+                host.update(cx, |_, cx| cx.notify()).ok();
+            });
+            self.wake = Some((due, task));
+        }
+    }
+
     /// `dismiss` for a press on the toast: the focus it had leaves with it. Whether this press took it away: a second one
     /// on a toast that is leaving does not.
     fn dismiss_pressed(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -267,19 +329,29 @@ impl Host {
 
 impl Render for Host {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !self.focus.contains_focused(window, cx) {
+        let focused = self.focus.contains_focused(window, cx);
+        if !focused {
             self.back = window.focused(cx).map(|focus| focus.downgrade());
         }
-        self.manager.advance(cx.background_executor().now(), self.state.is_expanded());
+        let now = cx.background_executor().now();
+        self.advance(now);
         if self.manager.is_empty() {
             // The pointer that was on the last stack is not on the next.
-            self.state = ToastStackState::default();
+            (self.state, self.held, self.focused) = (ToastStackState::default(), false, false);
+            self.wake = None;
             return div().into_any_element();
         }
-        // Timers and exits run on the clock; the stack's springs ask for their own frames.
-        if self.manager.iter().any(|(_, toast, status)| status != ToastTransitionStatus::Present || toast.timeout.is_some()) {
+        // The stack takes the focus in its draw: a frame more reads it, or a toast left held would never time out.
+        if focused != std::mem::replace(&mut self.focused, focused) {
             window.request_animation_frame();
         }
+        self.held = focused || self.state.is_expanded();
+        // Enters and exits run on the clock, a frame at a time; the stack's springs ask for their own frames, and a timer
+        // that runs out for a toast at rest wakes the host once.
+        if self.manager.iter().any(|(_, _, status)| status != ToastTransitionStatus::Present) {
+            window.request_animation_frame();
+        }
+        self.wake_at(now, cx);
         let mut stack =
             ToastStack::new("toasts", self.state.clone()).placement(self.spot.anchor()).motion(motion(cx)).focus_handle(self.focus.clone());
         for (&id, toast, status) in self.manager.visible(SHOWN) {

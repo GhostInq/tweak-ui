@@ -5,7 +5,14 @@ use gpui_kit::{
     UniformListScrollHandle, Window, prelude::*, uniform_list,
 };
 
-use crate::{tokens, widgets::Press};
+use crate::{
+    tokens,
+    widgets::{
+        Press,
+        control::{Focus, id_of},
+        forward::element,
+    },
+};
 
 type Rows = Rc<dyn Fn(Range<usize>, &mut Window, &mut App) -> Vec<Stateful<Div>>>;
 type OnPick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
@@ -14,11 +21,11 @@ type OnPick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 /// list is one tab stop and the focus stays on it: Up, Down, Home and End move an active row, which is washed while the
 /// list has the focus and kept in view, and Enter and Space pick it, as a press on a row does. A row is a `list_option`
 /// that says nothing of its press: `on_pick` is the one answer. The active row starts at `current`, and goes to a
-/// `current` that changes, into view.
+/// `current` that changes, into view. `list` is its element: the caller's style, handlers and key context go to it, and
+/// its `track_focus`, `tab_index` and `tab_stop` are kept (the kit's own handle, a tab stop, otherwise).
 #[derive(IntoElement)]
 pub struct LongList {
-    list: Stateful<Div>,
-    name: SharedString,
+    root: Stateful<Div>,
     len: usize,
     current: Option<usize>,
     scroll: UniformListScrollHandle,
@@ -35,8 +42,11 @@ pub fn long_list(
     scroll: &UniformListScrollHandle,
     rows: impl Fn(Range<usize>, &mut Window, &mut App) -> Vec<Stateful<Div>> + 'static,
 ) -> LongList {
-    LongList { list, name: name.into(), len, current, scroll: scroll.clone(), rows: Rc::new(rows), on_pick: None }
+    let root = list.role(Aria::ListBox).aria_label(name);
+    LongList { root, len, current, scroll: scroll.clone(), rows: Rc::new(rows), on_pick: None }
 }
+
+element!(LongList, root, stateful);
 
 impl LongList {
     /// Called with a row's place on a press on it, and with the active row's on Enter and Space.
@@ -52,20 +62,19 @@ struct Held {
     focus: FocusHandle,
     active: usize,
     current: Option<usize>,
-    _redraw: [Subscription; 2],
+    watched: Option<(FocusHandle, [Subscription; 2])>,
 }
 
 impl RenderOnce for LongList {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { mut list, name, len, current, scroll, rows, on_pick } = self;
-        let id: ElementId = list.interactivity().element_id.clone().expect("a stateful element has an id");
-        let held = window.use_keyed_state(id.clone(), cx, |window, cx| {
-            let focus = cx.focus_handle().tab_stop(true);
-            let _redraw = [
-                window.on_focus_in(&focus, cx, |window, _| window.refresh()),
-                window.on_focus_out(&focus, cx, |_, window, _| window.refresh()),
-            ];
-            Held { focus, active: 0, current: None, _redraw }
+        let Self { root: mut list, len, current, scroll, rows, on_pick } = self;
+        let id: ElementId = id_of(&mut list);
+        let caller = Focus::of(&mut list);
+        let held = window.use_keyed_state(id.clone(), cx, |_, cx| Held {
+            focus: cx.focus_handle().tab_stop(true),
+            active: 0,
+            current: None,
+            watched: None,
         });
         let focus = held.update(cx, |held, _| {
             if held.current != current {
@@ -75,7 +84,16 @@ impl RenderOnce for LongList {
                 }
             }
             held.active = held.active.min(len.saturating_sub(1));
-            held.focus.clone()
+            caller.or(held.focus.clone(), true)
+        });
+        held.update(cx, |held, cx| {
+            if held.watched.as_ref().is_none_or(|(watched, _)| *watched != focus) {
+                let redraw = [
+                    window.on_focus_in(&focus, cx, |window, _| window.refresh()),
+                    window.on_focus_out(&focus, cx, |_, window, _| window.refresh()),
+                ];
+                held.watched = Some((focus.clone(), redraw));
+            }
         });
         let active = focused_active(&held, &focus, window, cx);
         let wash = tokens(cx).color.hover;
@@ -103,9 +121,7 @@ impl RenderOnce for LongList {
         .track_scroll(&scroll)
         .size_full();
         let keys = held.clone();
-        list.role(Aria::ListBox)
-            .aria_label(name)
-            .track_focus(&focus)
+        list.track_focus(&focus)
             .on_key_down(move |event, window, cx| {
                 let (to, pick) = keys.update(cx, |held, _| {
                     let last = len.saturating_sub(1);

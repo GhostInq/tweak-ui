@@ -5,7 +5,7 @@ exclude = ["vendor"]
 resolver = "3"
 
 [workspace.dependencies]
-gpui-kit = "=0.9.1"
+gpui-kit = "=0.11.0"
 # A video stage's decoders (tweak-ui's `video`): AVFoundation on macOS, Media Foundation on Windows. `windows` is
 # GPUI's version, so a frame's texture is the one `paint_surface` takes.
 windows = { version = "0.62", features = [

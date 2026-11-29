@@ -167,6 +167,9 @@ Keyboard:
   or Escape closes it with the focus back on the trigger; Tab and Shift-Tab close it and move on from the trigger.
 - Escape is the kit's `Dismiss`: the innermost handler around the focus closes its pop, an open list before the app's
   own.
+- The kit's Tab, Shift-Tab and Escape are bound in the `Kit` context that `navigable` sets on the root, so a deeper
+  context wins: gpui-base's (a textarea's Tab indents) and the app's. A root with a context of its own takes
+  `root_context(..)`, since `key_context` replaces.
 - Focus moved by the keyboard scrolls into view, its ring included, in every scroll container around it, the least it
   can, to its content box (a fork change: a scroll container takes `request_autoscroll`, so a text field's request
   reaches it too); drawn so a frame later. A pointer's focus does not scroll.
@@ -187,8 +190,12 @@ visible. Glyphs are the app's assets: a kit widget takes an svg path or a made `
 
 A control composes like an element, since an app lays it out and decorates it: a function returns a `Div` or a
 `Stateful<Div>`, a builder (`Slider`, `Tabs`, `Callout`, `Field`, `Progress`, `Collapsible`, `Rows`, `NumberInput`,
-`RadioGroup`, `Segmented`) takes `Styled` (`.w(..)`, `.mt(..)`, `.opacity(..)`) on its root, and `Checkbox` and `Switch`,
-whose root is gpui-base's primitive, are also interactive (`.tip(..)`, `on_hover`). Anything else takes `tipped(key, ..)`.
+`TextField`, `Textarea`, `RadioGroup`, `Segmented`, `Dropdown`, `Popover`, `ContextMenu`, `ListBox`, `LongList`) takes
+`Styled` (`.w(..)`, `.mt(..)`, `.opacity(..)`) and handlers on its root, and `Checkbox` and `Switch`, whose root is
+gpui-base's primitive, take hover, focus and tab stops from the element at render. Roles and names are set when a
+control is made; a caller's handle, tab stops and hover are read back at render (`Focus::of`), so they win, through
+`anchor` and `.tip(..)` too. A control over an editor takes `.editor(..)`, run after the kit's options, for any of the
+editor's own; `rows()` takes any styled element (`Row::any` the rest); `anchor` and `tipped` forward to their element.
 
 Widgets are grouped by kind, `widgets/{form,menu,nav,feedback}/`, and used flat (`widgets::checkbox`). Form: `switch`,
 `checkbox` (a builder; `Check::Mixed` for a select-all), `radio_group` and `segmented` (radio groups), `Slider`, `input`,
@@ -334,7 +341,7 @@ and shifted into the window when it does not fit. A side is a preference, never 
   maximum width, `Role::Tooltip`. The nose follows a flip or a shift: it is cut at paint from the body's and the
   target's bounds, and its tip stands 2 px off the target. The overlay's positioner has no gap, so the view pads the
   placement's axis by the nose's height and that on both sides; a tip flips one gap sooner than it must.
-- The trigger: `Tipped` draws its element as it is, with no node of its own, and puts a hitbox over it. It listens to the
+- The trigger: `Tipped` draws its element as it is (its style and handlers forwarded), with no node of its own, and puts a hitbox over it. It listens to the
   window's mouse itself: an element has one `on_hover`, and a control's own is the control's. Only the trigger the tip is
   for lets it go, since a pointer's leave from one arrives after its enter into the next.
 - The host: `TipLayer`, made once per window and drawn once at its root; a tip with no layer does nothing. A press or a
@@ -483,7 +490,7 @@ callbacks, a focus trap and its role, one per window as far as input goes.
   stacking context, as the web's): a `Dropdown` (1) in a dialog (10) is over the dialog and under the next layer, a
   page's is under the tour. The order is page, kit overlays (1), dialogs (10 up), gpui-base's popups (100), the tour
   (150), gpui-base's tooltips (200).
-- Limits: Tab in an open `Dropdown` in a dialog leaves the dialog; an alert's node has no name (gpui-base's `AlertDialog` takes none), its card
+- Limits: an alert's node has no name (gpui-base's `AlertDialog` takes none), its card
   is what has the focus, not its primary action (`on_confirm` is Enter while the card itself has it); the page's focus is restored without
   asking whether it is still drawn; a card's builder is given its own element namespace, but not a say in the handles; covered cards stay in the accessibility tree; frame times on the
   GPU are not measured yet (the page is not cached in the gallery, so its own render runs each frame).
@@ -501,6 +508,9 @@ while assistive tech is active. A tour's: `paint_spotlight` (a feathered `Shadow
 `capture_focus`, `hold_outside`; deferred draws prepaint in paint's order, so their hitboxes stack as painted. A
 deferred draw's priority counts among the draws nested in the same layer (four levels of 1024: a stacking context). A
 pop's `Styled::nose` (see Noses).
+Upstream's API is kept (`paint_inset_shadows`, `Shadow::pad`; a nosed inset shadow is `paint_nosed_inset_shadows`), and
+an effect's cost is paid only when used: Metal's readable framebuffer once a scene has backdrops, D3D11's multithread
+protection once an app asks for `d3d11_device`.
 
 Next, by need:
 

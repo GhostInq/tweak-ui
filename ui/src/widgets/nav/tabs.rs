@@ -20,7 +20,6 @@ use crate::{
 #[derive(IntoElement)]
 pub struct Tabs {
     id: ElementId,
-    name: SharedString,
     labels: Vec<SharedString>,
     current: usize,
     on_pick: OnPick,
@@ -39,9 +38,8 @@ pub fn tabs(
     let labels = labels.into_iter().map(Into::into).collect();
     let id = id.into();
     Tabs {
-        root: div().id(id.clone()),
+        root: div().id(id.clone()).role(Aria::TabList).aria_label(name).aria_orientation(Orientation::Horizontal),
         id,
-        name: name.into(),
         labels,
         current,
         on_pick: Rc::new(on_pick),
@@ -54,6 +52,7 @@ impl Tabs {
     /// A rail down the side: the tabs one under another, each as wide as the rail, the picked one marked at its left.
     pub fn vertical(mut self) -> Self {
         self.vertical = true;
+        self.root = self.root.aria_orientation(Orientation::Vertical);
         self
     }
 
@@ -68,7 +67,7 @@ element!(Tabs, root, stateful);
 
 impl RenderOnce for Tabs {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { id, name, labels, current, on_pick, vertical, mut badges, root } = self;
+        let Self { id, labels, current, on_pick, vertical, mut badges, root } = self;
         let (root, style) = bare(root);
         let handles = roving::stops(id.clone(), labels.iter().cloned().map(ElementId::from), Some(current), window, cx);
         let t = tokens(cx);
@@ -109,8 +108,7 @@ impl RenderOnce for Tabs {
             true => (hairline.top_0().bottom_0().left_0().w(px(1.)), root.relative().flex().flex_col().gap(t.u(1.))),
             false => (hairline.left_0().right_0().bottom_0().h(px(1.)), root.relative().flex().gap(t.u(1.))),
         };
-        let orientation = if vertical { Orientation::Vertical } else { Orientation::Horizontal };
-        let strip = strip.child(hairline).refine_style(&style).role(Aria::TabList).aria_label(name).aria_orientation(orientation);
+        let strip = strip.child(hairline).refine_style(&style);
         roving::pick_keys(strip.children(tabs), handles, on_pick)
     }
 }

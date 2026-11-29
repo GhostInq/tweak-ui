@@ -1,4 +1,6 @@
-use crate::{Font, FontId, Pixels, SharedString, TextRun, TextSystem, TextTransform, px};
+use crate::{
+    FontId, LetterSpacing, Pixels, SharedString, TextRun, TextSystem, TextTransform, px,
+};
 use collections::HashMap;
 use std::{borrow::Cow, iter, sync::Arc};
 use unicode_segmentation::UnicodeSegmentation;
@@ -74,10 +76,14 @@ impl LineWrapper {
         }
     }
 
-    /// Fork: measures letters as `font` shows them.
-    pub(crate) fn shown_as(mut self, font: &Font) -> Self {
-        self.letter_spacing = self.font_size * font.letter_spacing.0;
-        self.text_transform = font.text_transform;
+    /// Fork: measures letters with the given spacing and transform.
+    pub(crate) fn shown_as(
+        mut self,
+        letter_spacing: LetterSpacing,
+        text_transform: TextTransform,
+    ) -> Self {
+        self.letter_spacing = self.font_size * letter_spacing.0;
+        self.text_transform = text_transform;
         self
     }
 
@@ -132,8 +138,7 @@ impl LineWrapper {
         let mut width_before_grapheme = px(0.);
         let mut candidates = fragments
             .iter()
-            .flat_map(move |fragment| fragment.wrap_boundary_candidates())
-            .peekable();
+            .flat_map(move |fragment| fragment.wrap_boundary_candidates());
         iter::from_fn(move || {
             for candidate in candidates.by_ref() {
                 let ix = index;
@@ -399,11 +404,7 @@ impl LineWrapper {
                     "{truncation_affix}{}",
                     &line[line.ceil_char_boundary(truncate_ix + 1)..]
                 )),
-                TruncateFrom::End => SharedString::from(format!(
-                    "{}{truncation_affix}",
-                    line[..truncate_ix]
-                        .trim_end_matches(|c: char| c.is_whitespace() || c.is_ascii_punctuation())
-                )),
+                TruncateFrom::End => return truncate_end(&line, truncate_ix, truncation_affix, runs),
                 TruncateFrom::Middle => unreachable!("Middle truncation is handled above"),
             };
             let mut runs = runs.to_vec();
@@ -445,6 +446,9 @@ impl LineWrapper {
             return self.truncate_line(text, wrap_width, truncation_affix, runs, truncate_from);
         }
 
+        // Fork: each letter is measured with its spacing, but none follows the last on a line.
+        let wrap_width = wrap_width + self.letter_spacing;
+
         let affix_width: Pixels = truncation_affix
             .chars()
             .map(|c| self.width_for_char(c))
@@ -468,17 +472,7 @@ impl LineWrapper {
                 if line >= max_lines - 1 && !text[ix + 1..].trim().is_empty() {
                     // Newline on the last allowed line with real content
                     // below. Truncate here.
-                    let truncated = text[..truncate_ix]
-                        .trim_end_matches(|c: char| c.is_whitespace() || c.is_ascii_punctuation());
-                    let result = SharedString::from(format!("{truncated}{truncation_affix}"));
-                    let mut runs = runs.to_vec();
-                    update_runs_after_truncation(
-                        &result,
-                        truncation_affix,
-                        &mut runs,
-                        TruncateFrom::End,
-                    );
-                    return (result, Cow::Owned(runs));
+                    return truncate_end(&text, truncate_ix, truncation_affix, runs);
                 }
 
                 // Newline before the last line: it consumes a line.
@@ -529,7 +523,8 @@ impl LineWrapper {
                     line += 1;
                     truncate_ix = last_wrap_ix;
                 }
-            } else {
+            }
+            if line >= max_lines - 1 {
                 // On the last line: track the furthest point where the affix
                 // still fits, and stop as soon as the line overflows.
                 if width + affix_width <= wrap_width {
@@ -537,17 +532,7 @@ impl LineWrapper {
                 }
 
                 if width > wrap_width {
-                    let truncated = text[..truncate_ix]
-                        .trim_end_matches(|c: char| c.is_whitespace() || c.is_ascii_punctuation());
-                    let result = SharedString::from(format!("{truncated}{truncation_affix}"));
-                    let mut runs = runs.to_vec();
-                    update_runs_after_truncation(
-                        &result,
-                        truncation_affix,
-                        &mut runs,
-                        TruncateFrom::End,
-                    );
-                    return (result, Cow::Owned(runs));
+                    return truncate_end(&text, truncate_ix, truncation_affix, runs);
                 }
             }
         }
@@ -598,6 +583,20 @@ fn width_for_char(
         char_widths.other.insert(c, width);
         width
     }
+}
+
+fn truncate_end<'a>(
+    text: &str,
+    cut: usize,
+    affix: &str,
+    runs: &'a [TextRun],
+) -> (SharedString, Cow<'a, [TextRun]>) {
+    let trimmed =
+        text[..cut].trim_end_matches(|c: char| c.is_whitespace() || c.is_ascii_punctuation());
+    let result = SharedString::from(format!("{trimmed}{affix}"));
+    let mut runs = runs.to_vec();
+    update_runs_after_truncation(&result, affix, &mut runs, TruncateFrom::End);
+    (result, Cow::Owned(runs))
 }
 
 fn update_runs_after_truncation(

@@ -2,7 +2,11 @@ use std::rc::Rc;
 
 use gpui_kit::{
     App, ClickEvent, Div, ElementId, Hsla, InteractiveElement, Interactivity, SharedString, StatefulInteractiveElement, StyleRefinement,
-    Styled, Window, base::Switch as Base, div, prelude::*, px,
+    Styled, Window,
+    base::{StyledExt, Switch as Base},
+    div,
+    prelude::*,
+    px,
 };
 
 use super::choice::cell;
@@ -10,7 +14,10 @@ use crate::{
     Radius,
     motion::{fade, mix, slide},
     tokens,
-    widgets::control::{DISABLED, OnPress, press_if, ring},
+    widgets::{
+        control::{DISABLED, Focus, OnPress, press_if, ring},
+        forward::bare,
+    },
     words::words,
 };
 
@@ -24,8 +31,9 @@ struct Track {
 }
 
 /// A switch named `name`, in the kit's look over gpui-base's: its role, focus and state are the primitive's. It is an
-/// element as any other: styled (`.w(..)`, `.ml_auto()`), given a `.tip(..)`, an `on_hover`. `disabled` gates `on_press`,
-/// not a raw `on_click`. Without `on_press` it is a look-only sample: no tab stop.
+/// element as any other: styled (`.w(..)`, `.ml_auto()`), given a `.tip(..)`, an `on_hover`, a `.tab_index(..)`, a
+/// `.tab_stop(..)` or a `.track_focus(..)`. `disabled` gates `on_press`, not a raw `on_click`. Without `on_press` it is a
+/// look-only sample: no tab stop, unless the caller says so.
 #[derive(IntoElement)]
 pub struct Switch {
     face: Base,
@@ -101,7 +109,9 @@ impl StatefulInteractiveElement for Switch {}
 
 impl RenderOnce for Switch {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { face, track, disabled, on_press } = self;
+        let Self { mut face, track, disabled, on_press } = self;
+        let focus = Focus::of(&mut face);
+        let (face, style) = bare(face);
         let face = match track {
             None => face,
             Some(Track { id, on, off_color, on_color, thumb }) => {
@@ -112,7 +122,15 @@ impl RenderOnce for Switch {
                 face.bg(mix(off_color, on_color, color)).child(room(place)).child(thumb).child(room(1. - place))
             }
         };
-        let face = face.disabled(disabled).tab_stop(on_press.is_some());
+        // The primitive makes its handle and sets its stop as it renders: the caller's go to its own fields.
+        let face = face
+            .refine_style(&style)
+            .disabled(disabled)
+            .when_some(focus.index, |face, index| face.tab_index(index))
+            .tab_stop(!disabled && focus.stop.unwrap_or(on_press.is_some()))
+            // Disabled, the primitive tracks no handle: the stop the caller gave the element would make its own.
+            .when(disabled, |face| InteractiveElement::tab_stop(face, false))
+            .when_some(focus.handle, |face, handle| face.track_focus(&handle));
         press_if(face, on_press, disabled)
     }
 }

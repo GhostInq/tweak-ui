@@ -8,8 +8,8 @@ use super::glide::{Glide, Placed};
 use crate::motion::{fade_in, slide_in};
 
 use gpui_kit::{
-    AnyElement, AnyView, App, AppContext, Bounds, DispatchPhase, ElementId, Entity, Global, GlobalElementId, IntoElement, MouseExitEvent,
-    MouseMoveEvent, ParentElement, Pixels, RenderOnce, WeakEntity, Window, WindowId,
+    AnyElement, AnyView, App, AppContext, Bounds, ElementId, Entity, Global, GlobalElementId, IntoElement, MouseExitEvent, ParentElement,
+    Pixels, RenderOnce, WeakEntity, Window, WindowId,
     base::{TooltipOverlay, TooltipTransition},
     canvas, div,
     prelude::*,
@@ -111,14 +111,20 @@ impl RenderOnce for TipLayer {
                     .is_some_and(|active| active.lifetime.upgrade().is_none() || active.now != active.shown);
                 if gone {
                     hide(&handle, window, cx);
-                } else if handle.state.borrow().active.is_some() {
-                    // The pointer leaving the window sends no move; and a frame after a trigger's removal, in which its
-                    // lifetime is found dropped, comes with the next move.
+                    return;
+                }
+                let lifetime = handle.state.borrow().active.as_ref().map(|active| active.lifetime.clone());
+                if let Some(lifetime) = lifetime {
+                    // The pointer leaving the window sends no move.
                     let left = handle.clone();
                     window.on_mouse_event(move |_: &MouseExitEvent, _, window, cx| hide(&left, window, cx));
-                    window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, _| {
-                        if phase == DispatchPhase::Bubble {
-                            window.refresh();
+                    // A trigger removed in this frame loses its lifetime as the frame ends: look again then, with no
+                    // frame of its own.
+                    let after = handle.clone();
+                    window.defer(cx, move |window, cx| {
+                        let current = after.state.borrow().active.as_ref().is_some_and(|active| active.lifetime.ptr_eq(&lifetime));
+                        if current && lifetime.upgrade().is_none() {
+                            hide(&after, window, cx);
                         }
                     });
                 }

@@ -9,7 +9,7 @@ use gpui_kit::{Div, Stateful, base::StyledExt};
 
 use crate::tokens;
 use crate::widgets::{
-    control::control,
+    control::ring,
     forward::{bare, element},
 };
 
@@ -35,7 +35,6 @@ struct Held {
 #[derive(IntoElement)]
 pub struct Slider {
     id: ElementId,
-    name: SharedString,
     value: f32,
     range: (f32, f32),
     steps: Option<u8>,
@@ -53,9 +52,9 @@ impl Slider {
         range: (f32, f32),
         on_change: impl Fn(f32, &mut Window, &mut App) + 'static,
     ) -> Self {
-        let (id, name, on_change) = (id.into(), name.into(), Rc::new(on_change));
-        let root = div().id(id.clone());
-        Self { id, name, value, range, steps: None, muted: false, disabled: false, on_change, root }
+        let (id, on_change) = (id.into(), Rc::new(on_change));
+        let root = div().id(id.clone()).tab_index(0).role(Aria::Slider).aria_label(name);
+        Self { id, value, range, steps: None, muted: false, disabled: false, on_change, root }
     }
 
     /// Snaps to `count` positions, ends included; a ticked style draws them and the wheel moves one.
@@ -81,7 +80,7 @@ element!(Slider, root, stateful);
 
 impl RenderOnce for Slider {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { id, name, value, range, steps, muted, disabled, on_change, root } = self;
+        let Self { id, value, range, steps, muted, disabled, on_change, root } = self;
         let (root, style) = bare(root);
         let held = window.use_keyed_state(id.clone(), cx, |_, _| Held::default());
         // A step drawn, or a value from elsewhere: the next step starts from what is drawn.
@@ -108,7 +107,7 @@ impl RenderOnce for Slider {
                         let level = (fraction * f32::from(count - 1)).round() as u8;
                         for tick in 0..count {
                             let x = bounds.left() + px(f32::from(tick) * (TICK.0 + TICK.2));
-                            let cell = Bounds::new(point(x, bounds.top()), size(px(TICK.0), px(TICK.1)));
+                            let cell = Bounds::new(point(x, bounds.center().y - px(TICK.1 / 2.)), size(px(TICK.0), px(TICK.1)));
                             window.paint_quad(fill(cell, if tick <= level { lit } else { c.stroke_1 }));
                         }
                     }
@@ -172,22 +171,22 @@ impl RenderOnce for Slider {
                 });
             },
         );
-        let element = match ticks {
-            Some(count) => element.w(px(f32::from(count) * (TICK.0 + TICK.2))).h(px(TICK.1)),
-            None => element.w_full().h(px(HEIGHT)),
-        };
-        let shown = control(root, Aria::Slider, name, cx)
+        // The track fills the root, which has a size of its own until the caller gives it another.
+        let shown = ring(root, false, cx)
             .aria_numeric_value(f64::from(value))
             .aria_min_numeric_value(f64::from(range.0))
             .aria_max_numeric_value(f64::from(range.1))
-            .map(|shown| if ticks.is_some() { shown.flex_none() } else { shown.w_full() })
-            .child(element)
+            .map(|shown| match ticks {
+                Some(count) => shown.flex_none().w(px(f32::from(count) * (TICK.0 + TICK.2))).h(px(TICK.1)),
+                None => shown.w_full().h(px(HEIGHT)),
+            })
+            .child(element.size_full())
             .refine_style(&style);
         if disabled {
-            return shown;
+            // A press of any button would focus it, as it is focusable.
+            return shown.tab_stop(false).on_any_mouse_down(|_, window, _| window.prevent_default());
         }
         shown
-            .tab_index(0)
             .on_key_down(move |event, window, cx| {
                 let by = match event.keystroke.key.as_str() {
                     "left" | "down" => -1.,

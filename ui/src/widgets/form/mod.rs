@@ -22,4 +22,4 @@ pub use radio::{RadioGroup, radio_group};
 pub use slider::Slider;
 pub use switch::{Switch, switch};
 pub use text_field::{TextField, text_field};
-pub use textarea::textarea;
+pub use textarea::{Textarea, textarea};

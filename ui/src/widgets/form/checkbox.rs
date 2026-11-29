@@ -11,7 +11,7 @@ use crate::{
     Radius, tokens,
     widgets::{
         button::glyph,
-        control::{DISABLED, OnPress, press_if, ring},
+        control::{DISABLED, Focus, OnPress, press_if, ring},
         icon,
     },
 };
@@ -34,9 +34,9 @@ impl From<bool> for Check {
 }
 
 /// A checkbox named `name`, in the kit's look over gpui-base's: its role, focus and state are the primitive's. It is an
-/// element as any other: styled (`.w(..)`, `.ml_auto()`), given a `.tip(..)`. `disabled` gates `on_press`, not a raw
-/// `on_click`; the hover wash is the kit's, so set no `.hover(..)` on it. Without `on_press` it is a look-only sample: no
-/// tab stop.
+/// element as any other: styled (`.w(..)`, `.ml_auto()`), given a `.tip(..)`, a `.hover(..)` in place of the kit's wash, a
+/// `.tab_index(..)`, a `.tab_stop(..)` or a `.track_focus(..)`. `disabled` gates `on_press`, not a raw `on_click`. Without
+/// `on_press` it is a look-only sample: no tab stop, unless the caller says so.
 #[derive(IntoElement)]
 pub struct Checkbox {
     face: Base,
@@ -117,16 +117,23 @@ impl StatefulInteractiveElement for Checkbox {}
 
 impl RenderOnce for Checkbox {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let Self { face, check, glyphs, ink, wash, disabled, on_press } = self;
+        let Self { mut face, check, glyphs, ink, wash, disabled, on_press } = self;
+        let focus = Focus::of(&mut face);
+        let wash = (!face.interactivity().has_hover() && check == Check::Off && !disabled).then_some(wash);
         let mark = match check {
             Check::Off => None,
             Check::On => Some(glyphs.0),
             Check::Mixed => Some(glyphs.1),
         };
+        // The primitive makes its handle and sets its stop as it renders: the caller's go to its own fields.
         let face = face
             .disabled(disabled)
-            .tab_stop(on_press.is_some())
-            .when(check == Check::Off && !disabled, |face| face.hover(move |style| style.bg(wash)))
+            .when_some(focus.index, |face, index| face.tab_index(index))
+            .tab_stop(!disabled && focus.stop.unwrap_or(on_press.is_some()))
+            // Disabled, the primitive tracks no handle: the stop the caller gave the element would make its own.
+            .when(disabled, |face| InteractiveElement::tab_stop(face, false))
+            .when_some(focus.handle, |face, handle| face.track_focus(&handle))
+            .when_some(wash, |face, wash| face.hover(move |style| style.bg(wash)))
             .when_some(mark, |face, path| face.child(icon(path, GLYPH, ink)));
         press_if(face, on_press, disabled)
     }

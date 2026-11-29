@@ -166,14 +166,6 @@ macro_rules! text {
     }};
 }
 
-impl IntoElement for Text {
-    type Element = Self;
-    #[inline]
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for Text {
     type RequestLayoutState = TextLayout;
     type PrepaintState = ();
@@ -271,7 +263,7 @@ impl Element for &'static str {
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
         let state = TextLayout::default();
-        let layout_id = state.layout(SharedString::from(*self), None, window, cx);
+        let layout_id = state.layout(SharedString::new_static(self), None, window, cx);
         (layout_id, state)
     }
 
@@ -298,14 +290,6 @@ impl Element for &'static str {
         cx: &mut App,
     ) {
         text_layout.paint(self, window, cx)
-    }
-}
-
-impl IntoElement for &'static str {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
     }
 }
 
@@ -372,14 +356,6 @@ impl Element for SharedString {
         cx: &mut App,
     ) {
         text_layout.paint(self.as_ref(), window, cx)
-    }
-}
-
-impl IntoElement for SharedString {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
     }
 }
 
@@ -601,14 +577,6 @@ impl Element for StyledText {
     }
 }
 
-impl IntoElement for StyledText {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 /// The Layout for TextElement. This can be used to map indices to pixels and vice versa.
 #[derive(Default, Clone)]
 pub struct TextLayout(Rc<RefCell<Option<TextLayoutInner>>>);
@@ -706,9 +674,14 @@ impl TextLayout {
                 }
 
                 let (text, runs) = if let Some(truncate_width) = truncate_width {
-                    // Fork: from the pool only when truncating.
-                    let mut line_wrapper =
-                        cx.text_system().line_wrapper(text_style.font(), font_size);
+                    // Taking a wrapper from the pool locks it twice and moves its
+                    // character width cache around, so only do it when truncating.
+                    let mut line_wrapper = cx.text_system().line_wrapper_styled(
+                        text_style.font(),
+                        font_size,
+                        text_style.letter_spacing,
+                        text_style.text_transform,
+                    );
                     if let Some(max_lines) = text_style.line_clamp
                         && let Some(wrap_width) = wrap_width
                     {
@@ -722,7 +695,15 @@ impl TextLayout {
                         )
                     } else if let Some(unclipped) = window
                         .text_system()
-                        .shape_text(text.clone(), font_size, &runs, None, None)
+                        .shape_text_styled(
+                            text.clone(),
+                            font_size,
+                            &runs,
+                            None,
+                            None,
+                            text_style.letter_spacing,
+                            text_style.text_transform,
+                        )
                         .log_err()
                         && unclipped
                             .iter()
@@ -751,12 +732,14 @@ impl TextLayout {
 
                 let Some(lines) = window
                     .text_system()
-                    .shape_text(
+                    .shape_text_styled(
                         text,
                         font_size,
                         &runs,
                         wrap_width,            // Wrap if we know the width.
                         text_style.line_clamp, // Limit the number of lines if line_clamp is set.
+                        text_style.letter_spacing,
+                        text_style.text_transform,
                     )
                     .log_err()
                 else {
@@ -1309,14 +1292,6 @@ impl Element for InteractiveText {
                 ((), interactive_state)
             },
         );
-    }
-}
-
-impl IntoElement for InteractiveText {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
     }
 }
 

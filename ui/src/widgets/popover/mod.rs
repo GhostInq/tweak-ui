@@ -21,7 +21,8 @@ use crate::{
     tokens,
     widgets::{
         Dismiss, Press, Side,
-        control::id_of,
+        control::{Focus, id_of},
+        forward::element,
         place::{Close, Over, beside, pop_beside, seen, watch},
     },
 };
@@ -46,11 +47,12 @@ type OnOpenChange = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 
 /// `content` over `trigger` while it is open, a press on the trigger opens it and closes it: a press outside it and the
 /// popover closes, and so does Escape, and scrolling the trigger out of sight. The focus goes into it when it opens and
-/// back to where it was when it closes. `name` says what it is for assistive tech.
+/// back to where it was when it closes. `name` says what it is for assistive tech. The trigger is its element: the caller's
+/// style, handlers, focus handle, tab settings and key context go to it, the kit's tab stop being only a default.
 #[derive(IntoElement)]
 pub struct Popover {
     name: SharedString,
-    trigger: Stateful<Div>,
+    root: Stateful<Div>,
     content: Build,
     side: Side,
     align: Align,
@@ -68,17 +70,7 @@ pub fn popover<E: IntoElement>(
     trigger: Stateful<Div>,
     content: impl FnOnce(&PopoverHandle, &mut Window, &mut App) -> E + 'static,
 ) -> Popover {
-    Popover {
-        name: name.into(),
-        trigger,
-        content: Box::new(move |handle, window, cx| content(handle, window, cx).into_any_element()),
-        side: Side::Bottom,
-        align: Align::Center,
-        width: WIDTH,
-        open: None,
-        on_open_change: None,
-        at: None,
-    }
+    Popover::on(name.into(), trigger, content, None)
 }
 
 /// A popover named `name` for `target`, a rect its caller measured, in place of a trigger: an item on a canvas, a point.
@@ -90,10 +82,29 @@ pub fn popover_at<E: IntoElement>(
     target: Bounds<Pixels>,
     content: impl FnOnce(&PopoverHandle, &mut Window, &mut App) -> E + 'static,
 ) -> Popover {
-    Popover { at: Some(target), ..popover(name, div().id(id), content) }
+    Popover::on(name.into(), div().id(id), content, Some(target))
 }
 
 impl Popover {
+    fn on<E: IntoElement>(
+        name: SharedString,
+        root: Stateful<Div>,
+        content: impl FnOnce(&PopoverHandle, &mut Window, &mut App) -> E + 'static,
+        at: Option<Bounds<Pixels>>,
+    ) -> Self {
+        Self {
+            name,
+            root,
+            content: Box::new(move |handle, window, cx| content(handle, window, cx).into_any_element()),
+            side: Side::Bottom,
+            align: Align::Center,
+            width: WIDTH,
+            open: None,
+            on_open_change: None,
+            at,
+        }
+    }
+
     /// The side of the trigger it prefers, below it by default.
     pub fn side(mut self, side: Side) -> Self {
         self.side = side;
@@ -126,9 +137,11 @@ impl Popover {
     }
 }
 
+element!(Popover, root, stateful);
+
 impl RenderOnce for Popover {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { name, mut trigger, content, side, align, width, open: owned, on_open_change, at } = self;
+        let Self { name, root: mut trigger, content, side, align, width, open: owned, on_open_change, at } = self;
         let id = id_of(&mut trigger);
         let state = window.use_keyed_state((id.clone(), "state"), cx, |_, cx| PopoverState::new(false, cx));
         state.update(cx, |state, cx| {
@@ -154,9 +167,10 @@ impl RenderOnce for Popover {
             Some(target) => (trigger, Some(target)),
             None => {
                 let seen = seen(&id, window, cx);
-                let trigger = trigger
+                let trigger = Focus::of(&mut trigger)
+                    .on(trigger, true)
                     .aria_expanded(open)
-                    .on_press(move |_, window, cx| toggle.update(cx, |state, cx| state.toggle_open(window, cx)))
+                    .on_activate(move |_, window, cx| toggle.update(cx, |state, cx| state.toggle_open(window, cx)))
                     .on_prepaint(watch(&seen, open.then(|| close.clone())));
                 (trigger, seen.read(cx).bounds())
             }

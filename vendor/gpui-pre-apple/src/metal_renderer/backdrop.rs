@@ -6,7 +6,7 @@ use anyhow::{Context as _, Result};
 use gpui::{Backdrop, Bounds, Corners, DevicePixels, NoseShape, Point, ScaledPixels, Size, point, size};
 use objc2::{rc::Retained, runtime::ProtocolObject};
 use objc2_metal::{
-    MTLBuffer, MTLClearColor, MTLCommandBuffer, MTLCommandEncoder, MTLDevice, MTLLibrary, MTLPixelFormat,
+    MTLClearColor, MTLCommandBuffer, MTLCommandEncoder, MTLDevice, MTLLibrary, MTLPixelFormat,
     MTLPrimitiveType, MTLRenderCommandEncoder, MTLRenderPipelineState, MTLStorageMode,
     MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
 };
@@ -63,7 +63,7 @@ impl Backdrops {
                 "backdrop_composite",
                 "backdrop_pass_vertex",
                 "backdrop_composite_fragment",
-                MTLPixelFormat::BGRA8Unorm,
+                true,
             )?,
             scratch: None,
         })
@@ -74,9 +74,9 @@ impl Backdrops {
         &mut self,
         backdrop: &Backdrop,
         device: &ProtocolObject<dyn MTLDevice>,
-        unit_vertices: &ProtocolObject<dyn MTLBuffer>,
         command_buffer: &ProtocolObject<dyn MTLCommandBuffer>,
         target: &ProtocolObject<dyn MTLTexture>,
+        depth_texture: &ProtocolObject<dyn MTLTexture>,
         viewport_size: Size<DevicePixels>,
     ) -> Result<Encoder> {
         let viewport = size(viewport_size.width.0 as f32, viewport_size.height.0 as f32);
@@ -87,7 +87,7 @@ impl Backdrops {
         let read = if backdrop.refraction.0 > 0. { backdrop.reach } else { backdrop.bounds };
         let region = to_f32(read).intersect(&Bounds::new(point(0., 0.), viewport));
         if shown.size.width <= 0. || shown.size.height <= 0. || region.size.width <= 0. || region.size.height <= 0. {
-            return new_command_encoder_for_texture(command_buffer, target, viewport_size, None);
+            return new_command_encoder_for_texture(command_buffer, target, Some(depth_texture), viewport_size, None);
         }
         let [even, odd] = self.scratch(device, viewport_size)?.clone();
 
@@ -102,17 +102,17 @@ impl Backdrops {
             rect.size = size((rect.size.width / 2.).ceil(), (rect.size.height / 2.).ceil());
             let read = Bounds::new(source_rect.origin, rect.size * 2.);
             let pass = plain_pass(into, rect, source, read, source_rect);
-            draw_pass(command_buffer, &self.downsample, into, source, &pass, unit_vertices)?;
+            draw_pass(command_buffer, &self.downsample, into, source, &pass)?;
             (source, source_rect) = (&**into, rect);
         }
         let (blurred, spare) = if levels % 2 == 1 { (&even, &odd) } else { (&odd, &even) };
         let scale = 2f32.powi(levels);
         for (from, into, step) in [(blurred, spare, point(1., 0.)), (spare, blurred, point(0., 1.))] {
             let pass = BackdropPass { step, sigma: sigma / scale, ..plain_pass(into, rect, from, rect, rect) };
-            draw_pass(command_buffer, &self.blur, into, from, &pass, unit_vertices)?;
+            draw_pass(command_buffer, &self.blur, into, from, &pass)?;
         }
 
-        let encoder = new_command_encoder_for_texture(command_buffer, target, viewport_size, None)?;
+        let encoder = new_command_encoder_for_texture(command_buffer, target, Some(depth_texture), viewport_size, None)?;
         let source = Bounds::new((shown.origin - region.origin) / scale, shown.size * (1. / scale));
         let pass = BackdropPass {
             bounds: backdrop.bounds,
@@ -125,7 +125,7 @@ impl Backdrops {
             opacity: backdrop.opacity,
             ..plain_pass(target, shown, blurred, source, rect)
         };
-        encode(&encoder, &self.composite, blurred, &pass, unit_vertices);
+        encode(&encoder, &self.composite, blurred, &pass);
         Ok(encoder)
     }
 
@@ -180,13 +180,12 @@ fn draw_pass(
     into: &ProtocolObject<dyn MTLTexture>,
     source: &ProtocolObject<dyn MTLTexture>,
     pass: &BackdropPass,
-    unit_vertices: &ProtocolObject<dyn MTLBuffer>,
 ) -> Result<()> {
     let target_size = size((into.width() as i32).into(), (into.height() as i32).into());
     // A clear, not a load: on a tiled GPU it reads nothing, and no pass reads past what it drew.
     let clear = MTLClearColor { red: 0., green: 0., blue: 0., alpha: 0. };
-    let encoder = new_command_encoder_for_texture(command_buffer, into, target_size, Some(clear))?;
-    encode(&encoder, pipeline, source, pass, unit_vertices);
+    let encoder = new_command_encoder_for_texture(command_buffer, into, None, target_size, Some(clear))?;
+    encode(&encoder, pipeline, source, pass);
     encoder.endEncoding();
     Ok(())
 }
@@ -196,16 +195,14 @@ fn encode(
     pipeline: &ProtocolObject<dyn MTLRenderPipelineState>,
     source: &ProtocolObject<dyn MTLTexture>,
     pass: &BackdropPass,
-    unit_vertices: &ProtocolObject<dyn MTLBuffer>,
 ) {
     encoder.setRenderPipelineState(pipeline);
-    // SAFETY: The six unit vertices and the pass match the shaders' slots; Metal copies the pass's bytes.
+    // SAFETY: The pass matches the shaders' slot; Metal copies the pass's bytes.
     unsafe {
-        encoder.setVertexBuffer_offset_atIndex(Some(unit_vertices), 0, 0);
         encoder.setVertexBytes_length_atIndex(ptr::NonNull::from(pass).cast(), mem::size_of::<BackdropPass>(), 1);
         encoder.setFragmentBytes_length_atIndex(ptr::NonNull::from(pass).cast(), mem::size_of::<BackdropPass>(), 1);
         encoder.setFragmentTexture_atIndex(Some(source), 0);
-        encoder.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::Triangle, 0, 6);
+        encoder.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::TriangleStrip, 0, 4);
     }
 }
 
@@ -215,7 +212,7 @@ fn copy_pipeline(
     library: &ProtocolObject<dyn MTLLibrary>,
     fragment: &str,
 ) -> Result<Pipeline> {
-    let descriptor = pipeline_descriptor(library, fragment, "backdrop_pass_vertex", fragment, MTLPixelFormat::BGRA8Unorm)?;
+    let descriptor = pipeline_descriptor(library, fragment, "backdrop_pass_vertex", fragment)?;
     device.newRenderPipelineStateWithDescriptor_error(&descriptor).with_context(|| format!("creating the {fragment} pipeline"))
 }
 

@@ -2,7 +2,8 @@ use std::{panic::Location, rc::Rc};
 
 use gpui_kit::{
     AnyElement, AnyView, App, AppContext, Bounds, DispatchPhase, Element, ElementId, Empty, GlobalElementId, Hitbox, HitboxBehavior,
-    InspectorElementId, IntoElement, LayoutId, MouseDownEvent, MouseMoveEvent, Pixels, ScrollEvent, Window, base::TooltipRequest,
+    InspectorElementId, InteractiveElement, Interactivity, IntoElement, LayoutId, MouseDownEvent, MouseMoveEvent, Pixels, ScrollEvent,
+    StatefulInteractiveElement, StyleRefinement, Styled, Window, base::TooltipRequest,
 };
 
 use super::{
@@ -15,26 +16,50 @@ struct Lifetime(Rc<()>);
 
 /// An element with a tip: drawn as it is, no node of its own, with a hitbox over it that says when the pointer is on it.
 /// Not `on_hover`: an element has one, and a control's own is the control's.
-pub struct Tipped {
+///
+/// It has no node of its own, so what GPUI gives the element (style, handlers) goes on through it to the element, as long
+/// as the element has it.
+pub struct Tipped<E = AnyElement> {
+    key: ElementId,
+    element: E,
+    tip: Tip,
+}
+
+/// `element` with `tip`, under `key`: unique among the tips under the same stateful ancestor, as an element id is.
+pub fn tipped<E: IntoElement>(key: impl Into<ElementId>, element: E, tip: Tip) -> Tipped<E> {
+    Tipped { key: key.into(), element, tip }
+}
+
+impl<E: Styled> Styled for Tipped<E> {
+    fn style(&mut self) -> &mut StyleRefinement {
+        self.element.style()
+    }
+}
+
+impl<E: InteractiveElement> InteractiveElement for Tipped<E> {
+    fn interactivity(&mut self) -> &mut Interactivity {
+        self.element.interactivity()
+    }
+}
+
+impl<E: StatefulInteractiveElement> StatefulInteractiveElement for Tipped<E> {}
+
+impl<E: IntoElement> IntoElement for Tipped<E> {
+    type Element = TipTrigger;
+
+    fn into_element(self) -> TipTrigger {
+        TipTrigger { key: self.key, element: self.element.into_any_element(), tip: self.tip }
+    }
+}
+
+/// What a `Tipped` draws.
+pub struct TipTrigger {
     key: ElementId,
     element: AnyElement,
     tip: Tip,
 }
 
-/// `element` with `tip`, under `key`: unique among the tips under the same stateful ancestor, as an element id is.
-pub fn tipped(key: impl Into<ElementId>, element: impl IntoElement, tip: Tip) -> Tipped {
-    Tipped { key: key.into(), element: element.into_any_element(), tip }
-}
-
-impl IntoElement for Tipped {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
-impl Element for Tipped {
+impl Element for TipTrigger {
     type RequestLayoutState = ();
     type PrepaintState = Option<(Hitbox, Handle)>;
 

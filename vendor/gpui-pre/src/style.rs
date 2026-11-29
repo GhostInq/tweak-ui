@@ -670,8 +670,6 @@ impl TextStyle {
             fallbacks: self.font_fallbacks.clone(),
             weight: self.font_weight,
             style: self.font_style,
-            letter_spacing: self.letter_spacing,
-            text_transform: self.text_transform,
         }
     }
 
@@ -868,7 +866,7 @@ impl Style {
             );
         }
 
-        window.paint_inset_shadows(bounds, corner_radii, &self.box_shadow, nose);
+        window.paint_nosed_inset_shadows(bounds, corner_radii, &self.box_shadow, nose);
 
         continuation(window, cx);
 

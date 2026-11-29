@@ -3,8 +3,8 @@
 use std::{cell::RefCell, collections::HashMap, mem, panic::Location, rc::Rc};
 
 use gpui_kit::{
-    AnyElement, App, Bounds, Context, Element, ElementId, FocusHandle, Global, GlobalElementId, InspectorElementId, IntoElement, LayoutId,
-    Pixels, Window, WindowId,
+    AnyElement, App, Bounds, Context, Element, ElementId, FocusHandle, Global, GlobalElementId, InspectorElementId, InteractiveElement,
+    Interactivity, IntoElement, LayoutId, Pixels, StatefulInteractiveElement, StyleRefinement, Styled, Window, WindowId,
 };
 
 /// A name the app declares as a const; `item` tells a list's rows or a select's options apart.
@@ -90,8 +90,8 @@ pub(super) fn pressing(window: &mut Window, cx: &mut App, press: impl FnOnce(&mu
     }
 }
 
-pub fn anchor(anchor: Anchor, element: impl IntoElement) -> Anchored {
-    Anchored { anchor, element: element.into_any_element() }
+pub fn anchor<E: IntoElement>(anchor: Anchor, element: E) -> Anchored<E> {
+    Anchored { anchor, element }
 }
 
 /// `element` anchored if `anchor` is set, else as it is.
@@ -102,20 +102,42 @@ pub(super) fn anchor_if(anchor: Option<Anchor>, element: impl IntoElement) -> An
     }
 }
 
-pub struct Anchored {
+/// An element and the anchor it answers to: no node of its own, so what GPUI gives the element (style, handlers, `.tip(..)`)
+/// goes on through it to the element, as long as the element has it.
+pub struct Anchored<E = AnyElement> {
+    anchor: Anchor,
+    element: E,
+}
+
+impl<E: Styled> Styled for Anchored<E> {
+    fn style(&mut self) -> &mut StyleRefinement {
+        self.element.style()
+    }
+}
+
+impl<E: InteractiveElement> InteractiveElement for Anchored<E> {
+    fn interactivity(&mut self) -> &mut Interactivity {
+        self.element.interactivity()
+    }
+}
+
+impl<E: StatefulInteractiveElement> StatefulInteractiveElement for Anchored<E> {}
+
+impl<E: IntoElement> IntoElement for Anchored<E> {
+    type Element = AnchorNode;
+
+    fn into_element(self) -> AnchorNode {
+        AnchorNode { anchor: self.anchor, element: self.element.into_any_element() }
+    }
+}
+
+/// What an `Anchored` draws.
+pub struct AnchorNode {
     anchor: Anchor,
     element: AnyElement,
 }
 
-impl IntoElement for Anchored {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
-impl Element for Anchored {
+impl Element for AnchorNode {
     type RequestLayoutState = ();
     type PrepaintState = ();
 

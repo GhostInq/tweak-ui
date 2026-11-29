@@ -10,7 +10,7 @@ use gpui_kit::{
 use tweak_ui::{
     Part, Role, Stage, Text, look, part, tokens,
     tour::Tours,
-    widgets::{Dialogs, Press, Size, TipLayer, Toasts, Variant, button, hint, navigable, styled, title},
+    widgets::{Dialogs, Press, Size, TipLayer, Toasts, Variant, button, hint, navigable, root_context, styled, title},
 };
 
 actions!(gallery, [ToggleTweaks, StartTour]);
@@ -132,7 +132,7 @@ impl Render for Gallery {
         let dock = StyleRefinement::default().w(px(tweaks::WIDTH)).h_full().flex_none();
         navigable(styled(div(), Text::Body, t))
             .track_focus(&self.focus)
-            .key_context("Gallery")
+            .key_context(root_context("Gallery"))
             .on_action(cx.listener(|gallery, _: &ToggleTweaks, _, cx| gallery.show_tweaks(!gallery.tweaks, cx)))
             .on_action(cx.listener(|gallery, _: &StartTour, _, cx| gallery.tours.update(cx, |tours, cx| tours.start(&tours::DEMO, cx))))
             .size_full()

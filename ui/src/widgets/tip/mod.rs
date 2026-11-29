@@ -65,7 +65,7 @@ impl Tip {
 
 /// `.tip(..)` on a stateful element, which keys the tip by its id. Last: what it returns is no longer the element.
 pub trait WithTip: StatefulInteractiveElement + IntoElement + Sized {
-    fn tip(mut self, tip: Tip) -> Tipped {
+    fn tip(mut self, tip: Tip) -> Tipped<Self> {
         let key = self.interactivity().element_id.clone().expect("a stateful element has an id");
         tipped(key, self, tip)
     }

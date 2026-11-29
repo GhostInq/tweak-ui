@@ -11,7 +11,7 @@ use crate::{self as kit, Pattern, StageLook};
 pub(super) fn paint(id: ElementId, look: &Arc<StageLook<Hsla>>, bounds: Bounds<Pixels>, window: &mut Window) {
     paint_ground(id, look, bounds, window);
     // One layer orders the whole pattern at once; a pattern quad over the window would shade every pixel.
-    window.paint_layer(bounds, |window| match look.pattern {
+    window.paint_layer(|window| match look.pattern {
         Some(Pattern::Dots { step, color }) => {
             let mut y = bounds.top() + px(step / 2. - 1.);
             while y < bounds.bottom() {

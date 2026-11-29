@@ -91,6 +91,60 @@ fn a_toast_follows_the_motion_level_set_after_its_window_was_made() {
     assert_eq!(run.mounted(), 0);
 }
 
+impl Run {
+    /// How many frames the last draw asked for.
+    fn frames_asked(&mut self) -> usize {
+        draw(&mut self.cx, self.window);
+        self.cx.update_window(self.window, |_, window, cx| window.simulate_next_frame(cx)).unwrap()
+    }
+
+    /// Whether the host will wake itself for a timer.
+    fn wake(&mut self) -> bool {
+        let host = self.toasts.host.clone();
+        self.cx.update(|cx| host.read(cx).wake.is_some())
+    }
+}
+
+#[test]
+fn a_toast_at_rest_asks_for_no_frames_and_wakes_the_host_when_its_time_is_up() {
+    let mut run = Run::new(Motion::Full);
+    run.cx.update(|cx| run.toasts.push(toast("Saved").timeout(Duration::from_secs(1)), cx));
+    run.wait(0);
+    assert!(run.frames_asked() > 0, "it enters a frame at a time");
+    run.wait(500);
+    run.wait(500);
+    run.frames_asked();
+    assert_eq!(run.frames_asked(), 0, "at rest it asks for none");
+    assert!(run.wake(), "a timer is set for when it ends");
+    run.cx.executor().advance_clock(Duration::from_millis(600));
+    run.cx.run_until_parked();
+    run.wait(0);
+    assert!(run.frames_asked() > 0, "its exit runs a frame at a time");
+    run.wait(500);
+    run.wait(500);
+    assert_eq!((run.mounted(), run.wake()), (0, false));
+}
+
+#[test]
+fn a_held_or_sticky_stack_sets_no_timer() {
+    let mut run = Run::new(Motion::Full);
+    run.cx.update(|cx| run.toasts.push(toast("Stays").sticky(), cx));
+    run.wait(0);
+    run.wait(1_000);
+    assert!(!run.wake(), "nothing runs out");
+    run.cx.update(|cx| run.toasts.push(toast("Saved").timeout(Duration::from_secs(1)), cx));
+    run.wait(0);
+    run.wait(1_000);
+    assert!(run.wake());
+    let size = run.cx.update_window(run.window, |_, window, _| window.viewport_size()).unwrap();
+    hover(&mut run.cx, run.window, f32::from(size.width) - super::MARGIN - 20., f32::from(size.height) - super::MARGIN - 10.);
+    run.wait(2_000);
+    assert!(!run.wake(), "the pointer holds it: no timer runs");
+    run.frames_asked();
+    run.frames_asked();
+    assert_eq!(run.frames_asked(), 0);
+}
+
 #[test]
 fn a_toast_waits_while_the_pointer_is_on_the_stack() {
     let mut run = Run::new(Motion::Full);
@@ -113,6 +167,44 @@ fn a_toast_waits_while_the_pointer_is_on_the_stack() {
     run.wait(1_100);
     run.wait(300);
     assert_eq!(run.mounted(), 0, "it goes once the pointer has left");
+}
+
+#[test]
+fn the_time_the_pointer_was_on_the_stack_is_not_charged_when_it_leaves_with_no_frame_between() {
+    let mut run = Run::new(Motion::Full);
+    run.cx.update(|cx| run.toasts.push(toast("Saved").timeout(Duration::from_secs(1)), cx));
+    run.wait(0);
+    run.wait(400);
+    let size = run.cx.update_window(run.window, |_, window, _| window.viewport_size()).unwrap();
+    hover(&mut run.cx, run.window, f32::from(size.width) - super::MARGIN - 20., f32::from(size.height) - super::MARGIN - 10.);
+    // Nothing draws while the pointer rests on the stack.
+    run.cx.executor().advance_clock(Duration::from_secs(5));
+    hover(&mut run.cx, run.window, 10., 10.);
+    run.wait(300);
+    assert_eq!(run.mounted(), 1, "the five seconds it was held do not count");
+    run.wait(1_100);
+    run.wait(300);
+    assert_eq!(run.mounted(), 0);
+}
+
+#[test]
+fn a_stack_the_focus_left_asks_for_a_frame_and_sets_its_timer_again() {
+    let mut run = Run::new(Motion::Full);
+    run.cx.update(|cx| run.toasts.push(toast("Saved").timeout(Duration::from_secs(1)), cx));
+    run.wait(0);
+    run.wait(500);
+    run.wait(500);
+    let (host, window) = (run.toasts.host.clone(), run.window);
+    let focus = run.cx.update(|cx| host.read(cx).focus.clone());
+    run.cx.update_window(window, |_, window, cx| focus.focus(window, cx)).unwrap();
+    for _ in 0..3 {
+        run.frames_asked();
+    }
+    assert!(!run.wake(), "the focus holds it");
+    run.cx.update_window(window, |_, window, cx| window.blur(cx)).unwrap();
+    assert!(run.frames_asked() > 0, "the stack writes that the focus left as it draws: one frame more reads it");
+    run.frames_asked();
+    assert!(run.wake(), "its timer runs again");
 }
 
 #[test]

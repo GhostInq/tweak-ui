@@ -343,3 +343,44 @@ fn a_popover_for_a_measured_item_stands_by_it_follows_it_and_asks_to_close() {
     press(&mut cx, window, "escape");
     assert_eq!(*asked.borrow(), [false, false], "and so does Escape");
 }
+
+/// A popover whose trigger its caller took out of the tab order after and before it was made, then a stop.
+struct Quiet {
+    root: FocusHandle,
+    after: FocusHandle,
+}
+
+impl Render for Quiet {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let trigger = popover("Quiet", div().id("trigger").h(px(30.)), |_, _, _| div()).tab_stop(false);
+        let opted = popover("Opted", div().id("opted").h(px(30.)), |_, _, _| div()).tab_stop(true);
+        let given = popover("Given", div().id("given").h(px(30.)).tab_stop(false), |_, _, _| div());
+        navigable(div().size_full())
+            .track_focus(&self.root)
+            .child(opted)
+            .child(trigger)
+            .child(given)
+            .child(div().id("after").h(px(30.)).track_focus(&self.after))
+    }
+}
+
+#[test]
+fn a_popover_takes_its_callers_tab_stop_over_the_kits_default() {
+    let mut cx = app();
+    let after = cx.update(|cx| cx.focus_handle().tab_stop(true));
+    let window: AnyWindowHandle = cx
+        .add_window({
+            let after = after.clone();
+            move |window, cx| {
+                let root = cx.focus_handle();
+                root.focus(window, cx);
+                Quiet { root, after }
+            }
+        })
+        .into();
+    let at = |cx: &mut TestAppContext, handle: &FocusHandle| cx.update_window(window, |_, window, _| handle.is_focused(window)).unwrap();
+    press(&mut cx, window, "tab");
+    assert!(!at(&mut cx, &after), "a trigger the caller made a stop is one");
+    press(&mut cx, window, "tab");
+    assert!(at(&mut cx, &after), "Tab passes the triggers its caller made no stop");
+}

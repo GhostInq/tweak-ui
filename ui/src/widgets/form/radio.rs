@@ -21,7 +21,6 @@ const DOT: f32 = 8.;
 #[derive(IntoElement)]
 pub struct RadioGroup {
     id: ElementId,
-    name: SharedString,
     options: Vec<SharedString>,
     current: usize,
     horizontal: bool,
@@ -38,7 +37,8 @@ pub fn radio_group(
 ) -> RadioGroup {
     let options = options.into_iter().map(Into::into).collect();
     let id = id.into();
-    RadioGroup { root: div().id(id.clone()), id, name: name.into(), options, current, horizontal: false, on_pick: Rc::new(on_pick) }
+    let root = div().id(id.clone()).role(Aria::RadioGroup).aria_label(name);
+    RadioGroup { root, id, options, current, horizontal: false, on_pick: Rc::new(on_pick) }
 }
 
 impl RadioGroup {
@@ -53,7 +53,7 @@ element!(RadioGroup, root, stateful);
 
 impl RenderOnce for RadioGroup {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { id, name, options, current, horizontal, on_pick, root } = self;
+        let Self { id, options, current, horizontal, on_pick, root } = self;
         let (root, style) = bare(root);
         let handles = roving::stops(id.clone(), options.iter().cloned().map(ElementId::from), Some(current), window, cx);
         let t = tokens(cx);
@@ -86,6 +86,6 @@ impl RenderOnce for RadioGroup {
             roving::pick_item(radio, handle, index, &on_pick)
         });
         let group = root.flex().map(|group| if horizontal { group.gap(t.u(5.)) } else { group.flex_col().gap(t.u(2.)) });
-        roving::pick_keys(group.refine_style(&style).role(Aria::RadioGroup).aria_label(name).children(items), handles, on_pick)
+        roving::pick_keys(group.refine_style(&style).children(items), handles, on_pick)
     }
 }

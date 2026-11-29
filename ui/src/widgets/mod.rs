@@ -12,6 +12,8 @@ mod feedback;
 mod form;
 mod forward;
 mod hosts;
+#[cfg(test)]
+mod key_tests;
 mod menu;
 mod nav;
 mod place;
@@ -25,16 +27,16 @@ mod text;
 mod tip;
 mod toast;
 
-pub use anchor::{Anchor, Pressed, Target, anchor, target};
+pub use anchor::{Anchor, Anchored, Pressed, Target, anchor, target};
 pub use button::{Size, Variant, button, icon, icon_button, pressable, toggle};
 pub use clipped::{Clipped, clipped, keycap};
 pub use collapsible::{Collapsible, collapsible};
-pub use control::{Dismiss, Press, bind_keys, control, navigable};
+pub use control::{Dismiss, KEY_CONTEXT, Press, bind_keys, control, navigable, root_context};
 pub use dialog::{Dialog, DialogCard, DialogHandle, Dialogs, dialog, dialog_card};
 pub use feedback::{Callout, Progress, callout, progress};
 pub use form::{
-    Check, Checkbox, Field, NumberInput, RadioGroup, Slider, Switch, TextField, checkbox, field, input, number_input, radio_group,
-    segmented, swatch, switch, text_field, textarea,
+    Check, Checkbox, Field, NumberInput, RadioGroup, Slider, Switch, TextField, Textarea, checkbox, field, input, number_input,
+    radio_group, segmented, swatch, switch, text_field, textarea,
 };
 pub use menu::{ContextMenu, Dropdown, Item, ListBox, LongList, MenuEvent, context_menu, drives, list_option, list_row, long_list};
 pub use nav::{Tabs, separator, tabs, toolbar};

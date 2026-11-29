@@ -18,7 +18,7 @@ In the gallery Cmd+, (Ctrl+, on Windows) or the heading's switch shows or hides 
 
 ## Using it
 
-An app depends on `tweak-theme` and `tweak-ui` and repeats this workspace's `[patch.crates-io]` lines, its paths pointing at `vendor/`: patches apply only from the root of the app's workspace. It pins `gpui-kit = "=0.9.1"`, the release the fork matches.
+An app depends on `tweak-theme` and `tweak-ui` and repeats this workspace's `[patch.crates-io]` lines, its paths pointing at `vendor/`: patches apply only from the root of the app's workspace. It pins `gpui-kit = "=0.11.0"`, the release the fork matches.
 
 macOS and Windows only for now: the fork patches GPUI's Apple and Windows renderers, not the Linux and web one, and `TWEAK_SHOT` captures on macOS and Windows. Where it goes and what is done: `DESIGN.md`.
 
@@ -26,4 +26,4 @@ GPUI gaps worked around now: no radial gradient (a stage blob is a blurred shado
 
 ## License
 
-The fonts in `gallery/assets/fonts` are under the SIL Open Font License (their `OFL-*.txt`). Code in `vendor/` keeps its own licenses (`LICENSE-APACHE` in each crate).
+The kit, the theme and the gallery are under the [MIT License](LICENSE). The fonts in `gallery/assets/fonts` are under the SIL Open Font License (their `OFL-*.txt`). Code in `vendor/` keeps its own licenses (`LICENSE-APACHE` in each crate).

@@ -23,14 +23,6 @@ impl Glide {
     }
 }
 
-impl IntoElement for Glide {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl Element for Glide {
     type RequestLayoutState = ();
     type PrepaintState = ();

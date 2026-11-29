@@ -17,7 +17,6 @@ use crate::{Radius, Text, Tokens, tokens};
 #[derive(IntoElement)]
 pub struct Segmented {
     id: ElementId,
-    name: SharedString,
     options: Vec<SharedString>,
     current: usize,
     on_pick: OnPick,
@@ -33,14 +32,15 @@ pub fn segmented(
 ) -> Segmented {
     let options = options.into_iter().map(Into::into).collect();
     let id = id.into();
-    Segmented { root: div().id(id.clone()), id, name: name.into(), options, current, on_pick: Rc::new(on_pick) }
+    let root = div().id(id.clone()).role(Aria::RadioGroup).aria_label(name);
+    Segmented { root, id, options, current, on_pick: Rc::new(on_pick) }
 }
 
 element!(Segmented, root, stateful);
 
 impl RenderOnce for Segmented {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { id, name, options, current, on_pick, root } = self;
+        let Self { id, options, current, on_pick, root } = self;
         let (root, style) = bare(root);
         let handles = roving::stops(id.clone(), options.iter().cloned().map(ElementId::from), Some(current), window, cx);
         let t = tokens(cx);
@@ -61,7 +61,7 @@ impl RenderOnce for Segmented {
                 .when(lit.is_none(), |cell| cell.hover(move |style| style.text_color(c.text_1)));
             roving::pick_item(cell, handle, index, &on_pick)
         });
-        roving::pick_keys(track.refine_style(&style).role(Aria::RadioGroup).aria_label(name).children(cells), handles, on_pick)
+        roving::pick_keys(track.refine_style(&style).children(cells), handles, on_pick)
     }
 }
 

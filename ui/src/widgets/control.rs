@@ -4,8 +4,9 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    AccessibleAction, App, Bounds, ClickEvent, Div, ElementId, InteractiveElement, KeyBinding, KeyboardButton, KeyboardClickEvent,
-    MouseButton, Outline, Role as Aria, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, actions, base, px,
+    AccessibleAction, App, Bounds, ClickEvent, Div, ElementId, FocusHandle, InteractiveElement, KeyBinding, KeyContext, KeyboardButton,
+    KeyboardClickEvent, MouseButton, Outline, Role as Aria, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, actions,
+    base, px,
 };
 
 use super::anchor;
@@ -21,24 +22,35 @@ actions!(
     ]
 );
 
+/// The key context `navigable` sets on the root and the kit's keys are bound in. A context-less binding would take
+/// the deepest depth and beat gpui-base's own Tab and Escape in their contexts; in this one a deeper context wins.
+pub const KEY_CONTEXT: &str = "Kit";
+
+/// `KEY_CONTEXT` and `own`, for a root that has a context of its own: a second `key_context` call would replace it.
+pub fn root_context(own: &str) -> KeyContext {
+    KeyContext::parse(&format!("{KEY_CONTEXT} {own}")).expect("a context is words")
+}
+
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new("tab", FocusNext, None),
-        KeyBinding::new("shift-tab", FocusPrev, None),
-        KeyBinding::new("escape", Dismiss, None),
+        KeyBinding::new("tab", FocusNext, Some(KEY_CONTEXT)),
+        KeyBinding::new("shift-tab", FocusPrev, Some(KEY_CONTEXT)),
+        KeyBinding::new("escape", Dismiss, Some(KEY_CONTEXT)),
     ]);
 }
 
-/// Tab and Shift-Tab walk the window's tab stops, or the active focus trap's (a dialog's) alone: on the app's root.
+/// Tab and Shift-Tab walk the window's tab stops, or the active focus trap's (a dialog's) alone: on the app's root,
+/// which takes the kit's key context (see `root_context` for one that has its own).
 pub fn navigable<E: InteractiveElement>(root: E) -> E {
-    root.on_action(|_: &FocusNext, window, cx| step(window, cx, Window::focus_next))
+    root.key_context(KEY_CONTEXT)
+        .on_action(|_: &FocusNext, window, cx| step(window, cx, Window::focus_next))
         .on_action(|_: &FocusPrev, window, cx| step(window, cx, Window::focus_prev))
 }
 
 /// One Tab step that stays in the trap the focus is in. gpui-base's own interception needs its `Root`, which the kit
 /// does not use; the walk is as theirs: GPUI cannot list the stops, so it steps until one is inside, and ends at the
 /// first stop met twice.
-fn step(window: &mut Window, cx: &mut App, advance: fn(&mut Window, &mut App)) {
+pub(crate) fn step(window: &mut Window, cx: &mut App, advance: fn(&mut Window, &mut App)) {
     let trap = base::active_focus_trap(window, cx);
     advance(window, cx);
     let Some(trap) = trap else { return };
@@ -67,6 +79,42 @@ pub fn control(element: Stateful<Div>, role: Aria, name: impl Into<SharedString>
 pub(crate) fn ring<E: InteractiveElement>(element: E, item: bool, cx: &App) -> E {
     let (color, width) = (tokens(cx).color.accent.ink, px(2.));
     element.focus_outline(Outline { color, width, offset: if item { -width } else { px(0.) } })
+}
+
+/// What a caller set on an element for its focus, read back at render by a control whose handle is made elsewhere (its
+/// own, or its primitive's), so the caller's survive.
+pub(crate) struct Focus {
+    pub handle: Option<FocusHandle>,
+    pub stop: Option<bool>,
+    pub index: Option<isize>,
+}
+
+impl Focus {
+    pub fn of(element: &mut impl InteractiveElement) -> Self {
+        let interactivity = element.interactivity();
+        let (stop, index) = interactivity.tab_order();
+        Self { handle: interactivity.tracked_focus().cloned(), stop, index }
+    }
+
+    /// `element`, focusable in the caller's order, a stop by `stop` where the caller said nothing: its tab index and stop
+    /// go to a handle made for it, so none if the caller tracked one.
+    pub fn on<E: InteractiveElement>(self, element: E, stop: bool) -> E {
+        match self.handle {
+            Some(_) => element,
+            None => element.tab_index(self.index.unwrap_or(0)).tab_stop(self.stop.unwrap_or(stop)),
+        }
+    }
+
+    /// The caller's handle, else `own` in the caller's tab order, a stop by `stop` where the caller said nothing.
+    pub fn or(self, own: FocusHandle, stop: bool) -> FocusHandle {
+        self.handle.unwrap_or_else(|| {
+            let own = own.tab_stop(self.stop.unwrap_or(stop));
+            match self.index {
+                Some(index) => own.tab_index(index),
+                None => own,
+            }
+        })
+    }
 }
 
 /// The id of a stateful element.

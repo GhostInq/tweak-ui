@@ -1,4 +1,4 @@
-use crate::{Bounds, Half};
+use crate::{Bounds, Half, scene::PrimitiveKind};
 use std::{
     cmp,
     fmt::Debug,
@@ -9,7 +9,7 @@ use std::{
 const MAX_CHILDREN: usize = 12;
 
 /// A spatial tree for the z-order of overlapping UI elements: a new bounds gets one more than the highest order among
-/// the bounds it intersects.
+/// the bounds it intersects, or shares it when every bounds there is of a kind drawn first (see `insert`).
 ///
 /// Fork: an R-tree whose nodes hold their entries inline, so a search scans them in place, and a full node splits,
 /// so the tree stays log-deep however bounds arrive.
@@ -20,16 +20,22 @@ where
 {
     nodes: Vec<Node<U>>,
     root: Option<usize>,
-    /// The bounds with the highest order: a new bounds that meets it needs no search.
-    top: Option<(Bounds<U>, u32)>,
+    /// The bounds with the highest key: a new bounds that meets it needs no search.
+    top: Option<(Bounds<U>, Key)>,
     /// The nodes and entries on the way down to an insert.
     path: Vec<(usize, usize)>,
-    /// Nodes left to search, with their max order.
-    stack: Vec<(usize, u32)>,
+    /// Nodes left to search, with their max key.
+    stack: Vec<(usize, Key)>,
 }
 
-/// A leaf node's entries are bounds and their orders; an inner node's are its children, with their bounds and max
-/// orders.
+/// The order of a bounds, then its kind, which orders the bounds that share an order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+struct Key {
+    ordering: u32,
+    kind: PrimitiveKind,
+}
+
+/// A leaf node's entries are bounds and their keys; an inner node's are its children, with their bounds and max keys.
 #[derive(Debug, Clone)]
 struct Node<U>
 where
@@ -38,11 +44,11 @@ where
     leaf: bool,
     len: usize,
     bounds: [Bounds<U>; MAX_CHILDREN],
-    order: [u32; MAX_CHILDREN],
+    key: [Key; MAX_CHILDREN],
     child: [u32; MAX_CHILDREN],
 }
 
-type Entry<U> = (Bounds<U>, u32, u32);
+type Entry<U> = (Bounds<U>, Key, u32);
 
 impl<U> BoundsTree<U>
 where
@@ -62,43 +68,53 @@ where
         self.top = None;
     }
 
-    /// Inserts bounds into the tree and returns its assigned ordering.
+    /// Inserts bounds of the given kind into the tree and returns its assigned ordering.
     ///
-    /// The ordering is one greater than the maximum ordering of any
-    /// existing bounds that intersect with the new bounds.
-    pub fn insert(&mut self, new_bounds: Bounds<U>) -> u32 {
-        let order = self.find_max_ordering(&new_bounds) + 1;
-        if self.top.as_ref().is_none_or(|top| top.1 < order) {
-            self.top = Some((new_bounds.clone(), order));
+    /// The ordering is one greater than the maximum ordering of any existing bounds that intersect with the new bounds.
+    /// The new bounds share that maximum ordering instead if every intersecting bounds there has a kind of at most
+    /// `max_shared_kind`, since those are drawn first.
+    pub fn insert(
+        &mut self,
+        new_bounds: Bounds<U>,
+        kind: PrimitiveKind,
+        max_shared_kind: PrimitiveKind,
+    ) -> u32 {
+        let ordering = match self.find_max_key(&new_bounds) {
+            None => 1,
+            Some(max) if max.kind <= max_shared_kind => max.ordering,
+            Some(max) => max.ordering + 1,
+        };
+        let key = Key { ordering, kind };
+        if self.top.as_ref().is_none_or(|top| top.1 < key) {
+            self.top = Some((new_bounds.clone(), key));
         }
-        self.insert_entry(new_bounds, order);
-        order
+        self.insert_entry(new_bounds, key);
+        ordering
     }
 
-    fn find_max_ordering(&mut self, query: &Bounds<U>) -> u32 {
-        let Some(root) = self.root else {
-            return 0;
-        };
-        if let Some((bounds, order)) = &self.top
+    fn find_max_key(&mut self, query: &Bounds<U>) -> Option<Key> {
+        let root = self.root?;
+        if let Some((bounds, key)) = &self.top
             && query.intersects(bounds)
         {
-            return *order;
+            return Some(*key);
         }
-        let mut max = 0;
+        // `None` compares below every key.
+        let mut max = None;
         self.stack.clear();
-        self.stack.push((root, u32::MAX));
+        self.stack.push((root, self.nodes[root].summary().1));
         while let Some((index, below)) = self.stack.pop() {
-            if below <= max {
+            if Some(below) <= max {
                 continue;
             }
             let node = &self.nodes[index];
             for at in 0..node.len {
-                let order = node.order[at];
-                if order > max && query.intersects(&node.bounds[at]) {
+                let key = node.key[at];
+                if Some(key) > max && query.intersects(&node.bounds[at]) {
                     if node.leaf {
-                        max = order;
+                        max = Some(key);
                     } else {
-                        self.stack.push((node.child[at] as usize, order));
+                        self.stack.push((node.child[at] as usize, key));
                     }
                 }
             }
@@ -106,9 +122,9 @@ where
         max
     }
 
-    fn insert_entry(&mut self, bounds: Bounds<U>, order: u32) {
+    fn insert_entry(&mut self, bounds: Bounds<U>, key: Key) {
         let Some(root) = self.root else {
-            self.root = Some(self.push_node(true, &[(bounds, order, 0)]));
+            self.root = Some(self.push_node(true, &[(bounds, key, 0)]));
             return;
         };
         self.path.clear();
@@ -118,32 +134,32 @@ where
             self.path.push((index, at));
             index = self.nodes[index].child[at] as usize;
         }
-        let mut split = self.add(index, (bounds.clone(), order, 0));
+        let mut split = self.add(index, (bounds.clone(), key, 0));
         while let Some((parent, at)) = self.path.pop() {
             let below = self.nodes[parent].child[at] as usize;
             // A split node shrank: its entry is summed again.
-            let (bounds_below, order_below) = if split.is_some() {
+            let (bounds_below, key_below) = if split.is_some() {
                 self.nodes[below].summary()
             } else {
                 let node = &self.nodes[parent];
                 (
                     node.bounds[at].union(&bounds),
-                    cmp::max(node.order[at], order),
+                    cmp::max(node.key[at], key),
                 )
             };
             self.nodes[parent].bounds[at] = bounds_below;
-            self.nodes[parent].order[at] = order_below;
+            self.nodes[parent].key[at] = key_below;
             if let Some(sibling) = split {
-                let (sibling_bounds, sibling_order) = self.nodes[sibling].summary();
-                split = self.add(parent, (sibling_bounds, sibling_order, sibling as u32));
+                let (sibling_bounds, sibling_key) = self.nodes[sibling].summary();
+                split = self.add(parent, (sibling_bounds, sibling_key, sibling as u32));
             }
         }
         if let Some(sibling) = split {
-            let (root_bounds, root_order) = self.nodes[root].summary();
-            let (sibling_bounds, sibling_order) = self.nodes[sibling].summary();
+            let (root_bounds, root_key) = self.nodes[root].summary();
+            let (sibling_bounds, sibling_key) = self.nodes[sibling].summary();
             let children = [
-                (root_bounds, root_order, root as u32),
-                (sibling_bounds, sibling_order, sibling as u32),
+                (root_bounds, root_key, root as u32),
+                (sibling_bounds, sibling_key, sibling as u32),
             ];
             self.root = Some(self.push_node(false, &children));
         }
@@ -160,7 +176,7 @@ where
         }
         let mut all: [Entry<U>; MAX_CHILDREN + 1] = std::array::from_fn(|at| {
             if at < MAX_CHILDREN {
-                (node.bounds[at].clone(), node.order[at], node.child[at])
+                (node.bounds[at].clone(), node.key[at], node.child[at])
             } else {
                 entry.clone()
             }
@@ -194,7 +210,7 @@ where
             leaf,
             len: entries.len(),
             bounds: std::array::from_fn(|_| Bounds::default()),
-            order: [0; MAX_CHILDREN],
+            key: [Key::default(); MAX_CHILDREN],
             child: [0; MAX_CHILDREN],
         };
         for (at, entry) in entries.iter().enumerate() {
@@ -209,21 +225,21 @@ impl<U> Node<U>
 where
     U: Clone + Debug + PartialEq + PartialOrd + Add<U, Output = U> + Sub<Output = U> + Default,
 {
-    fn set(&mut self, at: usize, (bounds, order, child): Entry<U>) {
+    fn set(&mut self, at: usize, (bounds, key, child): Entry<U>) {
         self.bounds[at] = bounds;
-        self.order[at] = order;
+        self.key[at] = key;
         self.child[at] = child;
     }
 
-    /// The bounds of all its entries and their highest order.
-    fn summary(&self) -> (Bounds<U>, u32) {
+    /// The bounds of all its entries and their highest key.
+    fn summary(&self) -> (Bounds<U>, Key) {
         let mut bounds = self.bounds[0].clone();
         for other in &self.bounds[1..self.len] {
             bounds = bounds.union(other);
         }
         (
             bounds,
-            self.order[..self.len].iter().copied().max().unwrap_or(0),
+            self.key[..self.len].iter().copied().max().unwrap_or_default(),
         )
     }
 
@@ -267,6 +283,7 @@ mod tests {
     #[test]
     fn test_insert() {
         let mut tree = BoundsTree::<f32>::default();
+        let (quad, shadow) = (PrimitiveKind::Quad, PrimitiveKind::Shadow);
         let bounds1 = Bounds {
             origin: Point { x: 0.0, y: 0.0 },
             size: Size {
@@ -290,9 +307,9 @@ mod tests {
         };
 
         // Insert the bounds into the tree and verify the order is correct
-        assert_eq!(tree.insert(bounds1), 1);
-        assert_eq!(tree.insert(bounds2), 2);
-        assert_eq!(tree.insert(bounds3), 3);
+        assert_eq!(tree.insert(bounds1, quad, shadow), 1);
+        assert_eq!(tree.insert(bounds2, quad, shadow), 2);
+        assert_eq!(tree.insert(bounds3, quad, shadow), 3);
 
         // Insert non-overlapping bounds and verify they can reuse orders
         let bounds4 = Bounds {
@@ -316,9 +333,9 @@ mod tests {
                 height: 10.0,
             },
         };
-        assert_eq!(tree.insert(bounds4), 1); // bounds4 does not overlap with bounds1, bounds2, or bounds3
-        assert_eq!(tree.insert(bounds5), 1); // bounds5 does not overlap with any other bounds
-        assert_eq!(tree.insert(bounds6), 2); // bounds6 overlaps with bounds4, so it should have a different order
+        assert_eq!(tree.insert(bounds4, quad, shadow), 1); // bounds4 does not overlap with bounds1, bounds2, or bounds3
+        assert_eq!(tree.insert(bounds5, quad, shadow), 1); // bounds5 does not overlap with any other bounds
+        assert_eq!(tree.insert(bounds6, quad, shadow), 2); // bounds6 overlaps with bounds4, so it should have a different order
     }
 
     #[test]
@@ -328,7 +345,13 @@ mod tests {
             // let seed = 44;
             let mut tree = BoundsTree::default();
             let mut rng = rand::rngs::StdRng::seed_from_u64(seed as u64);
-            let mut expected_quads: Vec<(Bounds<f32>, u32)> = Vec::new();
+            let mut expected_quads: Vec<(Bounds<f32>, u32, PrimitiveKind)> = Vec::new();
+            let kinds = [
+                PrimitiveKind::Shadow,
+                PrimitiveKind::Quad,
+                PrimitiveKind::Path,
+                PrimitiveKind::Underline,
+            ];
 
             // Insert a random number of random AABBs into the tree.
             let num_bounds = rng.random_range(1..=max_bounds);
@@ -342,16 +365,23 @@ mod tests {
                     size: Size { width, height },
                 };
 
-                let expected_ordering = expected_quads
+                let kind = kinds[rng.random_range(0..kinds.len())];
+                let max_shared_kind = kinds[rng.random_range(0..kinds.len())];
+
+                let max_intersecting = expected_quads
                     .iter()
-                    .filter_map(|quad| quad.0.intersects(&bounds).then_some(quad.1))
-                    .max()
-                    .unwrap_or(0)
-                    + 1;
-                expected_quads.push((bounds, expected_ordering));
+                    .filter(|quad| quad.0.intersects(&bounds))
+                    .map(|quad| (quad.1, quad.2))
+                    .max();
+                let expected_ordering = match max_intersecting {
+                    None => 1,
+                    Some((ordering, max_kind)) if max_kind <= max_shared_kind => ordering,
+                    Some((ordering, _)) => ordering + 1,
+                };
+                expected_quads.push((bounds, expected_ordering, kind));
 
                 // Insert the AABB into the tree and collect intersections.
-                let actual_ordering = tree.insert(bounds);
+                let actual_ordering = tree.insert(bounds, kind, max_shared_kind);
                 assert_eq!(actual_ordering, expected_ordering);
             }
         }

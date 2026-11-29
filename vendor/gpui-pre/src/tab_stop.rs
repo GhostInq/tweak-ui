@@ -87,20 +87,16 @@ impl TabStopMap {
         let order = self.order();
         let from = focused_id.and_then(|id| order.by_id.get(id).copied());
         let stop = |node: &&TabStopNode| node.tab_stop;
-        // Fork: a handle tracked twice (a wrapper and its editor) is one stop: not the one just left.
-        let ahead = |node: &&TabStopNode| {
-            node.tab_stop && !focused_id.is_some_and(|id| self.focus_handle_at(node).id == *id)
-        };
         let found = match (from, forward) {
-            (Some(at), true) => order.nodes[at + 1..].iter().find(ahead),
-            (Some(at), false) => order.nodes[..at].iter().rev().find(ahead),
+            (Some(at), true) => order.nodes[at + 1..].iter().find(stop),
+            (Some(at), false) => order.nodes[..at].iter().rev().find(stop),
             (None, _) => None,
         };
         let found = found.or_else(|| match forward {
             true => order.nodes.iter().find(stop),
             false => order.nodes.iter().rev().find(stop),
         })?;
-        self.focus_handle_for_order(found)
+        Some(self.focus_handle_at(found).clone())
     }
 
     /// Logs again `range` of another frame's stops, as `paint_index` marked it.
@@ -115,11 +111,10 @@ impl TabStopMap {
     }
 
     pub(crate) fn tab_stop_count(&self) -> usize {
-        let order = self.order();
-        order
-            .by_id
-            .values()
-            .filter(|&&at| order.nodes[at].tab_stop)
+        self.order()
+            .nodes
+            .iter()
+            .filter(|node| node.tab_stop)
             .count()
     }
 
@@ -127,11 +122,14 @@ impl TabStopMap {
         self.order.get_or_init(|| {
             let mut path = TabStopPath::default();
             let mut nodes = Vec::new();
+            let mut latest_by_id = FxHashMap::default();
             for (index, operation) in self.insertion_history.iter().enumerate() {
                 match operation {
                     TabStopOperation::Insert(handle) => {
                         let mut leaf = path.clone();
                         leaf.0.push(handle.tab_index);
+                        // A handle tracked twice is kept only where it was inserted last.
+                        latest_by_id.insert(handle.id, index);
                         nodes.push(TabStopNode {
                             path: leaf,
                             node_insertion_index: index,
@@ -144,15 +142,15 @@ impl TabStopMap {
                     }
                 }
             }
+            nodes.retain(|node| {
+                let id = self.focus_handle_at(node).id;
+                latest_by_id.get(&id) == Some(&node.node_insertion_index)
+            });
             nodes.sort_unstable();
             let mut by_id = FxHashMap::default();
+            by_id.reserve(nodes.len());
             for (at, node) in nodes.iter().enumerate() {
-                let id = self.focus_handle_at(node).id;
-                // A handle tracked twice is where it was inserted last.
-                let last = by_id.entry(id).or_insert(at);
-                if nodes[*last].node_insertion_index < node.node_insertion_index {
-                    *last = at;
-                }
+                by_id.insert(self.focus_handle_at(node).id, at);
             }
             Order { nodes, by_id }
         })
@@ -162,10 +160,6 @@ impl TabStopMap {
         self.insertion_history[order.node_insertion_index]
             .focus_handle()
             .expect("an order node is an inserted element")
-    }
-
-    fn focus_handle_for_order(&self, order: &TabStopNode) -> Option<FocusHandle> {
-        Some(self.focus_handle_at(order).clone())
     }
 }
 

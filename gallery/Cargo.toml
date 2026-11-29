@@ -3,6 +3,7 @@ name = "tweak-gallery"
 version = "0.0.0"
 edition = "2024"
 publish = false
+license = "MIT"
 
 [features]
 # `TWEAK_SHOT`: `Window::render_to_image`.

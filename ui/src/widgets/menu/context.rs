@@ -12,6 +12,7 @@ use crate::widgets::{
     Side,
     clipped::clipped,
     control::{Dismiss, FocusNext, FocusPrev, Press, control, id_of},
+    forward::element,
     menu::list::{ListBox, list_row},
     place::{Close, Over, beside},
     surface::{overlay, pop},
@@ -55,11 +56,12 @@ impl Item {
 /// `area`, with a menu of `items` at the point of a right press on it. The first command has the focus; the arrows, Home
 /// and End move it, Enter and Space pick, and so does a press. Escape, Tab, a press anywhere else and a pick close it, and
 /// give the focus back to where it was. A pick is `on_pick(at)`, `at` the item's place among `items`. The menu goes to the
-/// other side of the point, and is shifted, where the window has no room.
+/// other side of the point, and is shifted, where the window has no room. `area` is its element: the caller's style,
+/// handlers and key context go to it.
 #[derive(IntoElement)]
 pub struct ContextMenu {
     name: SharedString,
-    area: Stateful<Div>,
+    root: Stateful<Div>,
     items: Vec<Item>,
     on_pick: OnPick,
 }
@@ -71,12 +73,14 @@ pub fn context_menu(
     items: impl IntoIterator<Item = Item>,
     on_pick: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> ContextMenu {
-    ContextMenu { name: name.into(), area, items: items.into_iter().collect(), on_pick: Rc::new(on_pick) }
+    ContextMenu { name: name.into(), root: area, items: items.into_iter().collect(), on_pick: Rc::new(on_pick) }
 }
+
+element!(ContextMenu, root, stateful);
 
 impl RenderOnce for ContextMenu {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { name, mut area, items, on_pick } = self;
+        let Self { name, root: mut area, items, on_pick } = self;
         let id = id_of(&mut area);
         let state = window.use_keyed_state((id.clone(), "state"), cx, |_, cx| PopoverState::new(false, cx));
         let at: Entity<Point<Pixels>> = window.use_keyed_state((id.clone(), "at"), cx, |_, _| Point::default());

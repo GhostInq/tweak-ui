@@ -10,8 +10,8 @@ use gpui_kit::{
 use super::{Check, checkbox, input::caret_safe, number_input, radio_group, switch};
 use crate::{
     Text,
-    testing::{app, draw, press, set_knobs, window_of},
-    widgets::navigable,
+    testing::{app, click, draw, press, right_click, set_knobs, window_of},
+    widgets::{Anchor, Slider, WithTip, anchor, navigable, tip},
 };
 
 /// A checkbox that counts its presses.
@@ -176,8 +176,8 @@ impl Render for Toggles {
         navigable(div().size_full())
             .track_focus(&self.root)
             .child(row(switch("on", "On", false, cx).on_press(counter(0)).into_any_element()))
-            .child(row(checkbox("off-box", "Off", false, cx).disabled(true).on_press(counter(1)).into_any_element()))
-            .child(row(switch("off-switch", "Off", false, cx).disabled(true).on_press(counter(2)).into_any_element()))
+            .child(row(checkbox("off-box", "Off", false, cx).disabled(true).on_press(counter(1)).tab_index(0).into_any_element()))
+            .child(row(switch("off-switch", "Off", false, cx).disabled(true).on_press(counter(2)).tab_index(0).into_any_element()))
             .child(row(checkbox("sample", "Sample", false, cx).into_any_element()))
             .child(div().id("after").h(gpui_kit::px(30.)).track_focus(&self.after))
     }
@@ -237,6 +237,165 @@ fn a_switch_presses_and_a_disabled_or_look_only_control_takes_no_stop_press_or_c
     assert!(focused(&mut cx, &root), "a click on a look-only sample does not take the focus");
     click(&mut cx, 20.);
     assert_eq!(presses.get(), [3, 0, 0, 0], "a click on the switch presses it");
+}
+
+/// A checkbox and a switch the way a caller composes them: its own hover, focus handle, stops and handler.
+struct Callers {
+    root: FocusHandle,
+    mine: FocusHandle,
+    third: FocusHandle,
+    hits: Rc<Cell<u32>>,
+}
+
+impl Render for Callers {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let hits = self.hits.clone();
+        let row = |control: gpui_kit::AnyElement| div().h(px(40.)).flex().items_center().child(control);
+        navigable(div().size_full())
+            .track_focus(&self.root)
+            .child(row(checkbox("skipped", "Skipped", false, cx).on_press(|_, _, _| {}).tab_stop(false).into_any_element()))
+            .child(row(switch("mine", "Mine", false, cx)
+                .hover(|style| style.opacity(0.5))
+                .tab_stop(true)
+                .track_focus(&self.mine)
+                .into_any_element()))
+            .child(row(checkbox("third", "Third", false, cx)
+                .hover(|style| style.opacity(0.5))
+                .tab_index(0)
+                .track_focus(&self.third)
+                .into_any_element()))
+            .child(row(checkbox("counted", "Counted", false, cx)
+                .no_hover()
+                .on_mouse_down(MouseButton::Left, move |_, _, _| hits.set(hits.get() + 1))
+                .into_any_element()))
+    }
+}
+
+#[test]
+fn a_checkbox_and_a_switch_keep_their_callers_hover_stops_focus_and_handlers() {
+    let mut cx = app();
+    let hits = Rc::new(Cell::new(0));
+    let (mine, third) = cx.update(|cx| (cx.focus_handle(), cx.focus_handle()));
+    let window = window_of(&mut cx, {
+        let (mine, third, hits) = (mine.clone(), third.clone(), hits.clone());
+        move |root| Callers { root, mine, third, hits }
+    });
+    let focused =
+        |cx: &mut gpui_kit::TestAppContext, handle: &FocusHandle| cx.update_window(window, |_, w, _| handle.is_focused(w)).unwrap();
+    press(&mut cx, window, "tab");
+    assert!(focused(&mut cx, &mine), "a look-only switch the caller made a stop, on the caller's handle; the one it took out is skipped");
+    press(&mut cx, window, "tab");
+    assert!(focused(&mut cx, &third), "a look-only checkbox the caller gave a tab index");
+    click(&mut cx, window, 5., 140.);
+    assert_eq!(hits.get(), 1, "the caller's handler is called");
+}
+
+/// A checkbox a caller wrapped and gave a hover, and a switch it tipped and gave a handle, then a stop after them.
+struct Wrapped {
+    root: FocusHandle,
+    mine: FocusHandle,
+    after: FocusHandle,
+}
+
+impl Render for Wrapped {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let row = |control: gpui_kit::AnyElement| div().h(px(40.)).flex().items_center().child(control);
+        navigable(div().size_full())
+            .track_focus(&self.root)
+            .child(row(anchor(Anchor::new("a"), checkbox("wrapped-box", "Box", false, cx).on_press(|_, _, _| {}))
+                .hover(|style| style.opacity(0.5))
+                .into_any_element()))
+            .child(row(switch("wrapped-switch", "Switch", false, cx)
+                .on_press(|_, _, _| {})
+                .tip(tip("Tip"))
+                .track_focus(&self.mine)
+                .into_any_element()))
+            .child(div().id("after").h(px(30.)).track_focus(&self.after))
+    }
+}
+
+#[test]
+fn a_checkbox_and_a_switch_take_their_callers_hover_and_handle_through_a_wrapper() {
+    let mut cx = app();
+    let (mine, after) = cx.update(|cx| (cx.focus_handle().tab_stop(true), cx.focus_handle().tab_stop(true)));
+    let window = window_of(&mut cx, {
+        let (mine, after) = (mine.clone(), after.clone());
+        move |root| Wrapped { root, mine, after }
+    });
+    // A hover set twice is an assert in the fork: the kit's wash gives way to the caller's.
+    draw(&mut cx, window);
+    draw(&mut cx, window);
+    let focused =
+        |cx: &mut gpui_kit::TestAppContext, handle: &FocusHandle| cx.update_window(window, |_, w, _| handle.is_focused(w)).unwrap();
+    press(&mut cx, window, "tab tab");
+    assert!(focused(&mut cx, &mine), "the switch is on the handle given to it through its tip");
+    press(&mut cx, window, "tab");
+    assert!(focused(&mut cx, &after));
+}
+
+/// A slider that was disabled and enabled again, one that is disabled, and a stop after them.
+struct Sliders {
+    root: FocusHandle,
+    after: FocusHandle,
+}
+
+impl Render for Sliders {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let row = |slider: Slider| div().h(px(40.)).flex().items_center().child(slider.w(px(200.)));
+        navigable(div().size_full())
+            .track_focus(&self.root)
+            .child(row(Slider::new("again", "Again", 0.5, (0., 1.), |_, _, _| {}).disabled(true).disabled(false)))
+            .child(row(Slider::new("off", "Off", 0.5, (0., 1.), |_, _, _| {}).disabled(true)))
+            .child(div().id("after").h(px(30.)).track_focus(&self.after))
+    }
+}
+
+#[test]
+fn a_slider_enabled_again_is_a_stop_and_a_disabled_one_takes_no_stop_and_no_press_focus() {
+    let mut cx = app();
+    let after = cx.update(|cx| cx.focus_handle().tab_stop(true));
+    let root = Rc::new(std::cell::RefCell::new(None));
+    let window = window_of(&mut cx, {
+        let (after, root) = (after.clone(), root.clone());
+        move |handle| {
+            *root.borrow_mut() = Some(handle.clone());
+            Sliders { root: handle, after }
+        }
+    });
+    let root = root.borrow().clone().unwrap();
+    let focused =
+        |cx: &mut gpui_kit::TestAppContext, handle: &FocusHandle| cx.update_window(window, |_, w, _| handle.is_focused(w)).unwrap();
+    right_click(&mut cx, window, 100., 60.);
+    assert!(focused(&mut cx, &root), "a press of any button on a disabled slider does not take the focus");
+    press(&mut cx, window, "tab");
+    assert!(!focused(&mut cx, &root) && !focused(&mut cx, &after), "the slider that was enabled again is a stop");
+    press(&mut cx, window, "tab");
+    assert!(focused(&mut cx, &after), "the disabled one is passed");
+}
+
+/// A slider the caller sized, and the value it sets.
+struct Sized {
+    value: Rc<Cell<f32>>,
+}
+
+impl Render for Sized {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let value = self.value.clone();
+        div().child(Slider::new("sized", "Sized", 0.5, (0., 1.), move |to, _, _| value.set(to)).w(px(200.)).h(px(60.)))
+    }
+}
+
+#[test]
+fn a_slider_the_caller_sized_has_a_track_as_big() {
+    let mut cx = app();
+    let value = Rc::new(Cell::new(0.5));
+    let window = window_of(&mut cx, {
+        let value = value.clone();
+        move |_| Sized { value }
+    });
+    draw(&mut cx, window);
+    click(&mut cx, window, 190., 55.);
+    assert!(value.get() > 0.9, "a press at the far end of a taller, wider slider sets it: {}", value.get());
 }
 
 #[test]

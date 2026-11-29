@@ -7,12 +7,12 @@ use std::{
 };
 
 use gpui_kit::{
-    AnyWindowHandle, Context, FocusHandle, IntoElement, Render, TestAppContext, Window, base::ElementExt as _,
+    AnyWindowHandle, Bounds, Context, FocusHandle, IntoElement, Pixels, Render, TestAppContext, Window, base::ElementExt as _,
     component::input::InputState, div, prelude::*, px,
 };
 use tweak_theme::{Knobs, Motion};
 
-use super::{Item, ListBox, context_menu, drives, list_option, long_list};
+use super::{Dropdown, Item, ListBox, MenuEvent, context_menu, drives, list_option, long_list};
 use crate::testing::{app, click, draw, press, right_click, set_knobs, window_of};
 use crate::{
     Text,
@@ -290,6 +290,69 @@ fn a_long_list_makes_only_the_rows_in_view_and_its_keys_move_an_active_row_into_
     assert_eq!(*picked.borrow(), [2, 199, 199, 0], "Home goes to the first, Up stays on it, Space picks");
 }
 
+/// A select and a long list, each on a focus handle of the caller's.
+struct Mine {
+    root: FocusHandle,
+    select: FocusHandle,
+    list: FocusHandle,
+    scroll: gpui_kit::UniformListScrollHandle,
+    open: Rc<Cell<bool>>,
+    shown: Rc<Cell<Bounds<Pixels>>>,
+}
+
+impl Render for Mine {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (open, this, shown) = (self.open.clone(), cx.weak_entity(), self.shown.clone());
+        let select = Dropdown::new(
+            |label| div().id("select").h(px(30.)).child(label),
+            "Pick",
+            (0..20).map(|at| at.to_string()),
+            0,
+            move |event, _, cx| {
+                open.set(matches!(event, MenuEvent::Open(true)));
+                this.update(cx, |_, cx| cx.notify()).ok();
+            },
+        )
+        .open(self.open.get())
+        .track_focus(&self.select)
+        .list_style(move |list| list.max_h(px(500.)).on_prepaint(move |bounds, _, _| shown.set(bounds)));
+        let rows = |range: std::ops::Range<usize>, _: &mut Window, cx: &mut gpui_kit::App| {
+            range.map(|at| list_option(("row", at), "Row", false, cx).h(px(20.))).collect()
+        };
+        let list = long_list(div().id("long").h(px(60.)), "Long", 5, None, &self.scroll, rows).track_focus(&self.list);
+        navigable(div().size_full()).track_focus(&self.root).child(select).child(list)
+    }
+}
+
+#[test]
+fn a_select_and_a_long_list_keep_the_focus_handle_their_caller_gave_and_a_select_list_takes_its_caller_style() {
+    let mut cx = app();
+    let (open, shown) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(Bounds::default())));
+    let (select, list) = cx.update(|cx| (cx.focus_handle().tab_stop(true), cx.focus_handle().tab_stop(true)));
+    let window: AnyWindowHandle = cx
+        .add_window({
+            let (open, shown, select, list) = (open.clone(), shown.clone(), select.clone(), list.clone());
+            move |window, cx| {
+                let root = cx.focus_handle();
+                root.focus(window, cx);
+                Mine { root, select, list, scroll: Default::default(), open, shown }
+            }
+        })
+        .into();
+    let focused =
+        |cx: &mut TestAppContext, handle: &FocusHandle| cx.update_window(window, |_, window, _| handle.is_focused(window)).unwrap();
+    press(&mut cx, window, "tab");
+    assert!(focused(&mut cx, &select), "Tab reaches the caller's handle, not one of the kit's");
+    press(&mut cx, window, "down");
+    assert!(open.get());
+    let height = shown.get().size.height;
+    assert!(height > px(300.) && height <= px(500.), "the caller's maximum height wins over the default: {height:?}");
+    press(&mut cx, window, "escape");
+    assert!(!open.get() && focused(&mut cx, &select), "Escape gives the focus back to the caller's handle");
+    press(&mut cx, window, "tab");
+    assert!(focused(&mut cx, &list), "the long list's focus is the caller's handle");
+}
+
 #[test]
 fn a_long_list_opens_on_its_current_row_and_a_press_on_a_row_picks_it() {
     let mut cx = app();
@@ -310,4 +373,55 @@ fn a_long_list_opens_on_its_current_row_and_a_press_on_a_row_picks_it() {
         click(&mut cx, window.into(), 20., y);
     }
     assert_eq!(*picked.borrow(), [150, 146, 147, 148, 149], "a press on a row picks it as Enter does, across its width");
+}
+
+/// A select whose trigger came with a handle, a select and a long list their caller took out of the tab order, and a stop
+/// after them.
+struct Taken {
+    root: FocusHandle,
+    mine: FocusHandle,
+    after: FocusHandle,
+    scroll: gpui_kit::UniformListScrollHandle,
+}
+
+impl Render for Taken {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let (mine, none) = (self.mine.clone(), |_: MenuEvent, _: &mut Window, _: &mut gpui_kit::App| {});
+        let own = Dropdown::new(move |label| div().id("own").h(px(30.)).track_focus(&mine).child(label), "Own", ["a", "b"], 0, none);
+        let off = Dropdown::new(|label| div().id("off").h(px(30.)).tab_index(0).child(label), "Off", ["a"], 0, none).disabled(true);
+        let skipped = Dropdown::new(|label| div().id("skipped").h(px(30.)).child(label), "Skipped", ["a", "b"], 0, none).tab_stop(false);
+        let rows = |range: std::ops::Range<usize>, _: &mut Window, cx: &mut gpui_kit::App| {
+            range.map(|at| list_option(("row", at), "Row", false, cx).h(px(20.))).collect()
+        };
+        let list = long_list(div().id("skipped-list").h(px(60.)), "Long", 5, None, &self.scroll, rows).tab_stop(false);
+        navigable(div().size_full())
+            .track_focus(&self.root)
+            .child(own)
+            .child(off)
+            .child(skipped)
+            .child(list)
+            .child(div().id("after").h(px(30.)).track_focus(&self.after))
+    }
+}
+
+#[test]
+fn a_select_keeps_the_handle_its_trigger_came_with_and_a_select_or_list_the_caller_took_out_of_the_order_is_skipped() {
+    let mut cx = app();
+    let (mine, after) = cx.update(|cx| (cx.focus_handle().tab_stop(true), cx.focus_handle().tab_stop(true)));
+    let window: AnyWindowHandle = cx
+        .add_window({
+            let (mine, after) = (mine.clone(), after.clone());
+            move |window, cx| {
+                let root = cx.focus_handle();
+                root.focus(window, cx);
+                Taken { root, mine, after, scroll: Default::default() }
+            }
+        })
+        .into();
+    let focused =
+        |cx: &mut TestAppContext, handle: &FocusHandle| cx.update_window(window, |_, window, _| handle.is_focused(window)).unwrap();
+    press(&mut cx, window, "tab");
+    assert!(focused(&mut cx, &mine), "the trigger's own handle is the stop");
+    press(&mut cx, window, "tab");
+    assert!(focused(&mut cx, &after), "a disabled select, a select and a list taken out of the order are passed");
 }

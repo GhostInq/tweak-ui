@@ -2,13 +2,13 @@ use gpui_kit::base::StyledExt;
 use gpui_kit::{
     App, Div, Entity, IntoElement, RenderOnce, SharedString, Stateful, TextAlign, Window,
     base::{Button, NumberInput as Stepper},
-    component::input::InputState,
+    component::input::{Input, InputState},
     div,
     prelude::*,
     px,
 };
 
-use super::input;
+use super::{input, input::Edits};
 use crate::{
     Radius, Text, tokens,
     widgets::{
@@ -33,12 +33,13 @@ pub struct NumberInput {
     state: Entity<InputState>,
     name: SharedString,
     glyphs: (&'static str, &'static str),
+    edits: Edits<Input>,
     root: Stateful<Div>,
 }
 
 pub fn number_input(state: &Entity<InputState>, name: impl Into<SharedString>) -> NumberInput {
     let root = div().id(("number-input", state.entity_id()));
-    NumberInput { state: state.clone(), name: name.into(), glyphs: (glyph::MINUS, glyph::PLUS), root }
+    NumberInput { state: state.clone(), name: name.into(), glyphs: (glyph::MINUS, glyph::PLUS), edits: Edits::default(), root }
 }
 
 impl NumberInput {
@@ -47,13 +48,20 @@ impl NumberInput {
         self.glyphs = (minus, plus);
         self
     }
+
+    /// `edit` on the text editor after the kit's options: any `Input` option, the caller's last word. The buttons are not
+    /// the editor's. Called in order.
+    pub fn editor(mut self, edit: impl FnOnce(Input) -> Input + 'static) -> Self {
+        self.edits.push(edit);
+        self
+    }
 }
 
 element!(NumberInput, root, stateful);
 
 impl RenderOnce for NumberInput {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { state, name, glyphs, root } = self;
+        let Self { state, name, glyphs, edits, root } = self;
         let (root, style) = bare(root);
         let (t, words) = (tokens(cx), words(cx));
         let c = t.color;
@@ -76,7 +84,7 @@ impl RenderOnce for NumberInput {
                 .size_full()
                 .accessibility_label(name)
                 .decrement_button(move |button| side(button, words.decrease, glyphs.0).rounded_l(inside))
-                .input(input(&state, Text::Field, cx).h_full().text_align(TextAlign::Center))
+                .input(edits.apply(input(&state, Text::Field, cx).h_full().text_align(TextAlign::Center)))
                 .increment_button(move |button| side(button, words.increase, glyphs.1).rounded_r(inside)),
         )
     }

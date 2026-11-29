@@ -1,5 +1,5 @@
 use gpui_kit::base::StyledExt;
-use gpui_kit::{App, Bounds, Deferred, Div, Hsla, IntoElement, Nose, Pixels, Stateful, Styled, Window, deferred, div, prelude::*, px};
+use gpui_kit::{AnyElement, App, Bounds, Deferred, Div, Hsla, IntoElement, Nose, Pixels, Styled, Window, deferred, div, prelude::*, px};
 
 use crate::{
     Face, Radius, tokens,
@@ -33,21 +33,35 @@ pub struct Rows {
     root: Div,
 }
 
-pub enum Row {
-    Plain(Div),
-    Stateful(Stateful<Div>),
+/// A row's place in its panel: what it takes of the panel's shape.
+struct Place {
+    at: usize,
+    last: usize,
+    inside: Pixels,
+    hairline: Hsla,
 }
 
-impl From<Div> for Row {
-    fn from(row: Div) -> Self {
-        Self::Plain(row)
+/// A row of `Rows`: any styled element (a `Div`, a kit builder) takes its hairline and corners itself; anything else
+/// (an `AnyElement`) goes through `Row::any`, in a box that takes them.
+pub struct Row(Box<dyn FnOnce(Place) -> AnyElement>);
+
+impl Row {
+    /// `element`, which has no style to lay a hairline on, in a box that has.
+    pub fn any(element: impl IntoElement) -> Self {
+        Self::from(div().child(element))
     }
 }
 
-impl From<Stateful<Div>> for Row {
-    fn from(row: Stateful<Div>) -> Self {
-        Self::Stateful(row)
+impl<E: Styled + IntoElement + 'static> From<E> for Row {
+    fn from(row: E) -> Self {
+        Self(Box::new(move |place| place_row(row, &place).into_any_element()))
     }
+}
+
+fn place_row<E: Styled + FluentBuilder>(row: E, Place { at, last, inside, hairline }: &Place) -> E {
+    row.when(*at > 0, |row| row.border_t_1().border_color(*hairline))
+        .when(*at == 0, |row| row.rounded_t(*inside))
+        .when(at == last, |row| row.rounded_b(*inside))
 }
 
 pub fn rows() -> Rows {
@@ -74,18 +88,13 @@ impl RenderOnce for Rows {
         // GPUI clamps a corner to half a box's shorter side: past it a row's wash shows by a px or two at the corners.
         let (inside, hairline) = ((t.radius(PANEL) - EDGE).max(px(0.)), t.color.stroke_1);
         let last = self.rows.len().saturating_sub(1);
-        fn place<E: Styled + FluentBuilder>(row: E, at: usize, last: usize, inside: Pixels, hairline: Hsla) -> E {
-            row.when(at > 0, |row| row.border_t_1().border_color(hairline))
-                .when(at == 0, |row| row.rounded_t(inside))
-                .when(at == last, |row| row.rounded_b(inside))
-        }
         let (root, style) = bare(self.root);
-        dress(root, panel(cx)).overflow_hidden().flex().flex_col().refine_style(&style).children(self.rows.into_iter().enumerate().map(
-            |(at, row)| match row {
-                Row::Plain(row) => place(row, at, last, inside, hairline).into_any_element(),
-                Row::Stateful(row) => place(row, at, last, inside, hairline).into_any_element(),
-            },
-        ))
+        dress(root, panel(cx))
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .refine_style(&style)
+            .children(self.rows.into_iter().enumerate().map(|(at, Row(place))| place(Place { at, last, inside, hairline })))
     }
 }
 

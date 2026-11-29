@@ -6,8 +6,8 @@ use std::{
 };
 
 use gpui_kit::{
-    AppContext, Context, FocusHandle, IntoElement, MouseButton, MouseDownEvent, PlatformInput, Render, Role as Aria, ScrollHandle,
-    TestAppContext, Window, base::Align, div, point, prelude::*, px,
+    App, AppContext, Context, Entity, FocusHandle, Focusable as _, IntoElement, MouseButton, MouseDownEvent, PlatformInput, Render,
+    Role as Aria, ScrollHandle, TestAppContext, Window, base::Align, component::input::InputState, div, point, prelude::*, px,
 };
 
 use super::{Dismiss, Dropdown, ListBox, MenuEvent, Press, Size, Variant, button, collapsible, control, navigable, toggle};
@@ -320,17 +320,16 @@ fn an_unavailable_button_takes_no_press_and_no_tab_stop() {
 /// An editable select: a text field and a chevron in its trigger.
 struct Folder {
     root: FocusHandle,
-    state: gpui_kit::Entity<gpui_kit::component::input::InputState>,
+    state: Entity<InputState>,
     open: Rc<Cell<bool>>,
     current: Rc<Cell<usize>>,
 }
 
 impl Render for Folder {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        use gpui_kit::Focusable as _;
         let (open, current, this) = (self.open.clone(), self.current.clone(), cx.weak_entity());
         let field = self.state.focus_handle(cx);
-        let on_event = move |event, _: &mut Window, cx: &mut gpui_kit::App| {
+        let on_event = move |event, _: &mut Window, cx: &mut App| {
             if let MenuEvent::Pick(at) = event {
                 current.set(at);
             }
@@ -356,7 +355,6 @@ impl Render for Folder {
 
 #[test]
 fn an_editable_selects_field_is_its_stop_and_a_press_in_it_does_not_open_the_list() {
-    use gpui_kit::{Focusable as _, component::input::InputState};
     let mut cx = app();
     let (open, current) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(usize::MAX)));
     let window = cx.add_window({
@@ -380,7 +378,6 @@ fn an_editable_selects_field_is_its_stop_and_a_press_in_it_does_not_open_the_lis
 
 #[test]
 fn a_dropdown_that_mounts_open_puts_the_focus_on_its_first_option() {
-    use gpui_kit::component::input::InputState;
     let mut cx = app();
     let (open, current) = (Rc::new(Cell::new(true)), Rc::new(Cell::new(usize::MAX)));
     let window = cx.add_window({

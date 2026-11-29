@@ -1,8 +1,8 @@
-use std::rc::Rc;
+use std::{mem, rc::Rc};
 
 use gpui_kit::{
     App, Div, FocusHandle, Pixels, Role as Aria, SharedString, Stateful, Window,
-    base::{Align, ElementExt},
+    base::{Align, ElementExt, StyledExt},
     component::input::{MoveDown, MoveUp},
     prelude::*,
     px,
@@ -12,7 +12,8 @@ use crate::widgets::{
     Side,
     anchor::{Anchor, anchor_if, pressing},
     clipped::clipped,
-    control::{Dismiss, FocusNext, FocusPrev, Press, control, id_of},
+    control::{Dismiss, Focus, FocusNext, FocusPrev, Press, id_of, ring, step},
+    forward::element,
     menu::list::{ListBox, list_option},
     place::{Close, Over, beside, seen, watch},
     surface::pop,
@@ -28,14 +29,17 @@ pub enum MenuEvent {
 }
 
 type OnEvent = Rc<dyn Fn(MenuEvent, &mut Window, &mut App)>;
+type ListStyle = Box<dyn FnOnce(Stateful<Div>) -> Stateful<Div>>;
 
 /// A select named `name` on the face `trigger` makes of the current option's label; it opens `options` under it, as wide
 /// as the trigger, while `open`: a press on it or Down and Up open it, a press outside it and the list closes, and so does
 /// scrolling it out of sight. The open list has the focus: Escape closes it, Tab closes it and moves on; a pick or
-/// Escape gives the focus back to the trigger.
+/// Escape gives the focus back to the trigger. The trigger is its element: its style, handlers and key context are the
+/// caller's, and its `track_focus`, `tab_index` and `tab_stop` are kept (the kit's own handle, a tab stop, otherwise).
 #[derive(IntoElement)]
 pub struct Dropdown {
-    trigger: Stateful<Div>,
+    root: Stateful<Div>,
+    list: Option<ListStyle>,
     name: SharedString,
     options: Vec<SharedString>,
     current: usize,
@@ -57,11 +61,13 @@ impl Dropdown {
         on_event: impl Fn(MenuEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
         let options: Vec<SharedString> = options.into_iter().map(Into::into).collect();
-        let trigger = trigger(options.get(current).cloned().unwrap_or_default());
+        let name = name.into();
+        let root = trigger(options.get(current).cloned().unwrap_or_default()).role(Aria::ComboBox).aria_label(name.clone());
         let on_event = Rc::new(on_event);
         Self {
-            trigger,
-            name: name.into(),
+            root,
+            list: None,
+            name,
             options,
             current,
             open: false,
@@ -106,12 +112,20 @@ impl Dropdown {
         self
     }
 
+    /// The open list's own style, laid over the kit's (a least width of the trigger's, at most 300 px tall, scrolling).
+    pub fn list_style(mut self, style: impl FnOnce(Stateful<Div>) -> Stateful<Div> + 'static) -> Self {
+        self.list = Some(Box::new(style));
+        self
+    }
+
     /// A tour's target: the trigger as `anchor`, an option as `anchor.item(at)`.
     pub fn anchor(mut self, anchor: Anchor) -> Self {
         self.anchor = Some(anchor);
         self
     }
 }
+
+element!(Dropdown, root, stateful);
 
 /// Kept under the trigger's id: its focus, and whether the list was open last frame.
 struct Held {
@@ -120,21 +134,24 @@ struct Held {
 }
 
 impl RenderOnce for Dropdown {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        anchor_if(self.anchor, self.face(window, cx))
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let (anchor, style) = (self.anchor, mem::take(self.root.style()));
+        anchor_if(anchor, self.face(window, cx).refine_style(&style))
     }
 }
 
 impl Dropdown {
     fn face(self, window: &mut Window, cx: &mut App) -> Stateful<Div> {
-        let Self { trigger, name, options, current, open, disabled, width, align, anchor, editable, on_event } = self;
+        let Self { root, list: list_style, name, options, current, open, disabled, width, align, anchor, editable, on_event } = self;
         let value = options.get(current).cloned().unwrap_or_default();
-        let mut trigger = control(trigger, Aria::ComboBox, name.clone(), cx).aria_value(value);
+        let mut trigger = ring(root, false, cx).aria_value(value);
         if disabled {
-            return trigger;
+            // A tab stop or a press's focus the caller gave the trigger would still reach it.
+            return trigger.tab_stop(false).on_any_mouse_down(|_, window, _| window.prevent_default());
         }
         let id = id_of(&mut trigger);
         let held = window.use_keyed_state(id.clone(), cx, |_, cx| Held { trigger: cx.focus_handle().tab_stop(true), open: false });
+        let caller = Focus::of(&mut trigger);
         let seen = seen(&id, window, cx);
         let (own, was_open) = held.update(cx, |held, _| (held.trigger.clone(), held.open));
         let toggle = on_event.clone();
@@ -142,7 +159,10 @@ impl Dropdown {
         // Its tab stop is its handle's, or the field's.
         let (trigger, focus) = match editable.clone() {
             Some(field) => (trigger, field),
-            None => (trigger.track_focus(&own).on_activate(move |_, window, cx| toggle(MenuEvent::Open(!open), window, cx)), own),
+            None => {
+                let own = caller.or(own, true);
+                (trigger.track_focus(&own).on_activate(move |_, window, cx| toggle(MenuEvent::Open(!open), window, cx)), own)
+            }
         };
         let target = seen.read(cx).bounds().filter(|_| open);
         held.update(cx, |held, _| held.open = target.is_some());
@@ -193,6 +213,10 @@ impl Dropdown {
         });
         let list =
             pop(cx).id("menu").min_w(width.unwrap_or(target.size.width)).max_h(px(300.)).overflow_y_scroll().p(t.u(1.)).flex().flex_col();
+        let list = match list_style {
+            Some(style) => style(list),
+            None => list,
+        };
         let list = ListBox::new(list, name, chosen).rows(rows).in_pop(!was_open).anchor(anchor);
         // The focus back on the trigger, then `then` from there.
         let close = |then: fn(&mut Window, &mut App)| {
@@ -203,8 +227,11 @@ impl Dropdown {
                 then(window, cx);
             }
         };
-        let (dismiss, next, prev) =
-            (close(|_, _| {}), close(|window, cx| window.focus_next(cx)), close(|window, cx| window.focus_prev(cx)));
+        let (dismiss, next, prev) = (
+            close(|_, _| {}),
+            close(|window, cx| step(window, cx, Window::focus_next)),
+            close(|window, cx| step(window, cx, Window::focus_prev)),
+        );
         // On the trigger, not the list: a right press focuses the trigger and leaves the list open.
         trigger
             .on_action(move |_: &Dismiss, window, cx| dismiss(window, cx))

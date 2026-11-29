@@ -40,6 +40,10 @@ pub(super) struct Backdrops {
     /// Replaces what a pass draws, so a texel's alpha is kept as read.
     copy: ID3D11BlendState,
     blend: ID3D11BlendState,
+    /// The passes bind no depth buffer.
+    no_depth: ID3D11DepthStencilState,
+    /// What lies under a backdrop, copied out of the target, which cannot be sampled.
+    grab: Option<Scratch>,
     pass: ID3D11Buffer,
     pass_view: Option<ID3D11ShaderResourceView>,
     /// Half the viewport each, taking turns; made by the first backdrop, remade on a resize.
@@ -52,6 +56,7 @@ struct Shaders {
 }
 
 struct Scratch {
+    texture: ID3D11Texture2D,
     target: Option<ID3D11RenderTargetView>,
     view: Option<ID3D11ShaderResourceView>,
     size: Size<f32>,
@@ -66,6 +71,8 @@ impl Backdrops {
             composite: Shaders::new(device, ShaderModule::BackdropComposite)?,
             copy: copy_blend_state(device)?,
             blend: create_blend_state(device)?,
+            no_depth: no_depth_state(device)?,
+            grab: None,
             pass_view: create_buffer_view(device, &pass)?,
             pass,
             scratch: None,
@@ -73,6 +80,9 @@ impl Backdrops {
     }
 
     fn make_scratch(&mut self, device: &ID3D11Device, viewport: Size<f32>) -> Result<()> {
+        if self.grab.as_ref().is_none_or(|grab| grab.size != viewport) {
+            self.grab = Some(Scratch::new(device, viewport)?);
+        }
         let half = size((viewport.width / 2.).ceil(), (viewport.height / 2.).ceil());
         if self.scratch.as_ref().is_none_or(|[scratch, _]| scratch.size != half) {
             self.scratch = Some([Scratch::new(device, half)?, Scratch::new(device, half)?]);
@@ -93,6 +103,7 @@ impl DirectXRenderer {
         self.pipelines.backdrops.make_scratch(&devices.device, viewport)?;
         let passes = &self.pipelines.backdrops;
         let [even, odd] = passes.scratch.as_ref().expect("made above");
+        let grab = passes.grab.as_ref().expect("made above");
         let draw = |shaders: &Shaders,
                     blend: &ID3D11BlendState,
                     into: &Option<ID3D11RenderTargetView>,
@@ -110,7 +121,8 @@ impl DirectXRenderer {
                 context.PSSetSamplers(0, Some(sampler));
             }
             let topology = D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP;
-            set_pipeline_state(context, slice::from_ref(&passes.pass_view), topology, &shaders.vertex, &shaders.fragment, blend);
+            let views = slice::from_ref(&passes.pass_view);
+            set_pipeline_state(context, views, topology, &shaders.vertex, &shaders.fragment, blend, &passes.no_depth);
             unsafe { context.DrawInstanced(4, 1, 0, 0) };
             anyhow::Ok(())
         };
@@ -128,14 +140,13 @@ impl DirectXRenderer {
             let (left, top) = (region.origin.x as u32, region.origin.y as u32);
             let (right, bottom) = (left + region.size.width as u32, top + region.size.height as u32);
             let copied = D3D11_BOX { left, top, front: 0, right, bottom, back: 1 };
-            let copy = &resources.path_intermediate_texture;
-            unsafe { context.CopySubresourceRegion(copy, 0, left, top, 0, render_target, 0, Some(std::ptr::from_ref(&copied))) };
+            unsafe { context.CopySubresourceRegion(&grab.texture, 0, left, top, 0, render_target, 0, Some(std::ptr::from_ref(&copied))) };
 
             let mut levels = 1;
             while sigma / 2f32.powi(levels) > MAX_SIGMA && levels < MAX_LEVELS {
                 levels += 1;
             }
-            let (mut source, mut source_size, mut source_rect) = (&resources.path_intermediate_srv, viewport, region);
+            let (mut source, mut source_size, mut source_rect) = (&grab.view, viewport, region);
             let mut rect = Bounds::new(point(0., 0.), region.size);
             for level in 1..=levels {
                 let into = if level % 2 == 1 { even } else { odd };
@@ -169,6 +180,7 @@ impl DirectXRenderer {
         // The frame as the other draws left it.
         unsafe {
             context.PSSetShaderResources(0, Some(&[None]));
+            context.OMSetRenderTargets(Some(slice::from_ref(&resources.render_target_view)), resources.depth_stencil_view.as_ref());
             context.RSSetViewports(Some(slice::from_ref(&resources.viewport)));
         }
         Ok(())
@@ -201,11 +213,11 @@ impl Scratch {
         let (mut texture, mut target, mut view) = (None, None, None);
         unsafe {
             device.CreateTexture2D(&desc, None, Some(&mut texture))?;
-            let texture = texture.context("allocating a backdrop texture")?;
-            device.CreateRenderTargetView(&texture, None, Some(&mut target))?;
-            device.CreateShaderResourceView(&texture, None, Some(&mut view))?;
+            let texture = texture.as_ref().context("allocating a backdrop texture")?;
+            device.CreateRenderTargetView(texture, None, Some(&mut target))?;
+            device.CreateShaderResourceView(texture, None, Some(&mut view))?;
         }
-        Ok(Self { target, view, size })
+        Ok(Self { texture: texture.context("allocating a backdrop texture")?, target, view, size })
     }
 }
 
@@ -228,6 +240,28 @@ fn copy_blend_state(device: &ID3D11Device) -> Result<ID3D11BlendState> {
     let mut state = None;
     unsafe { device.CreateBlendState(&desc, Some(&mut state))? };
     state.context("creating the backdrop copy blend state")
+}
+
+fn no_depth_state(device: &ID3D11Device) -> Result<ID3D11DepthStencilState> {
+    let stencil = D3D11_DEPTH_STENCILOP_DESC {
+        StencilFailOp: D3D11_STENCIL_OP_KEEP,
+        StencilDepthFailOp: D3D11_STENCIL_OP_KEEP,
+        StencilPassOp: D3D11_STENCIL_OP_KEEP,
+        StencilFunc: D3D11_COMPARISON_ALWAYS,
+    };
+    let desc = D3D11_DEPTH_STENCIL_DESC {
+        DepthEnable: false.into(),
+        DepthWriteMask: D3D11_DEPTH_WRITE_MASK_ZERO,
+        DepthFunc: D3D11_COMPARISON_ALWAYS,
+        StencilEnable: false.into(),
+        StencilReadMask: 0,
+        StencilWriteMask: 0,
+        FrontFace: stencil,
+        BackFace: stencil,
+    };
+    let mut state = None;
+    unsafe { device.CreateDepthStencilState(&desc, Some(&mut state))? };
+    state.context("creating the backdrop depth state")
 }
 
 fn to_f32(bounds: Bounds<ScaledPixels>) -> Bounds<f32> {

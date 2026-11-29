@@ -1,10 +1,14 @@
 use gpui_kit::base::StyledExt;
 use gpui_kit::{
     AbsoluteLength, AnyElement, App, DefiniteLength, Div, Entity, IntoElement, Length, MouseButton, Pixels, RenderOnce, SharedString,
-    Stateful, StyleRefinement, Window, component::input::InputState, div, prelude::*, px,
+    Stateful, StyleRefinement, Window,
+    component::input::{Input, InputState},
+    div,
+    prelude::*,
+    px,
 };
 
-use super::input;
+use super::{input, input::Edits};
 use crate::{
     Text, tokens,
     widgets::{
@@ -27,12 +31,13 @@ pub struct TextField {
     leading: Option<AnyElement>,
     trailing: Option<AnyElement>,
     disabled: bool,
+    edits: Edits<Input>,
     root: Stateful<Div>,
 }
 
 pub fn text_field(state: &Entity<InputState>, name: impl Into<SharedString>) -> TextField {
     let root = div().id(("text-field", state.entity_id()));
-    TextField { state: state.clone(), name: name.into(), leading: None, trailing: None, disabled: false, root }
+    TextField { state: state.clone(), name: name.into(), leading: None, trailing: None, disabled: false, edits: Edits::default(), root }
 }
 
 impl TextField {
@@ -51,13 +56,20 @@ impl TextField {
         self.disabled = disabled;
         self
     }
+
+    /// `edit` on the editor after the kit's options: any `Input` option (read-only, a mask, a context menu, a paste
+    /// handler), the caller's last word. Called in order.
+    pub fn editor(mut self, edit: impl FnOnce(Input) -> Input + 'static) -> Self {
+        self.edits.push(edit);
+        self
+    }
 }
 
 element!(TextField, root, stateful);
 
 impl RenderOnce for TextField {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { state, name, leading, trailing, disabled, root } = self;
+        let Self { state, name, leading, trailing, disabled, edits, root } = self;
         let (root, style) = bare(root);
         let t = tokens(cx);
         let inset = t.u(1.25);
@@ -87,7 +99,7 @@ impl RenderOnce for TextField {
         let pad = t.u(3.) - inset;
         let (bare_start, bare_end) = (leading.is_none(), trailing.is_none());
         // One line tall, centered: the editor draws its line at the top of whatever box it is given.
-        let text = input(&state, Text::Field, cx).h_auto().py_0().aria_label(name).disabled(disabled);
+        let text = edits.apply(input(&state, Text::Field, cx).h_auto().py_0().aria_label(name).disabled(disabled));
         field
             .children(leading.map(cell))
             .child(div().flex_1().min_w_0().when(bare_start, |text| text.pl(pad)).when(bare_end, |text| text.pr(pad)).child(text))

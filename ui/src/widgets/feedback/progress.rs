@@ -28,7 +28,6 @@ enum Bar {
 #[derive(IntoElement)]
 pub struct Progress {
     id: ElementId,
-    name: SharedString,
     bar: Bar,
     role: Role,
     root: Stateful<Div>,
@@ -36,7 +35,8 @@ pub struct Progress {
 
 pub fn progress(id: impl Into<ElementId>, name: impl Into<SharedString>, value: f32) -> Progress {
     let id = id.into();
-    Progress { root: div().id(id.clone()), id, name: name.into(), bar: Bar::Value(value.clamp(0., 1.)), role: Role::Accent }
+    let root = div().id(id.clone()).role(Aria::ProgressIndicator).aria_label(name);
+    Progress { root, id, bar: Bar::Value(value.clamp(0., 1.)), role: Role::Accent }
 }
 
 impl Progress {
@@ -79,20 +79,12 @@ fn sweep(at: f32) -> f32 {
 
 impl RenderOnce for Progress {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { id, name, bar, role, root } = self;
+        let Self { id, bar, role, root } = self;
         let (root, style) = bare(root);
         let at = matches!(bar, Bar::Waiting).then(|| cycle((id.clone(), "wait"), CROSSING, window, cx)).flatten();
         let c = tokens(cx).color;
         let pill = px(HEIGHT / 2.);
-        let track = root
-            .role(Aria::ProgressIndicator)
-            .aria_label(name)
-            .aria_min_numeric_value(0.)
-            .aria_max_numeric_value(1.)
-            .h(px(HEIGHT))
-            .w_full()
-            .rounded(pill)
-            .bg(c.stroke_2);
+        let track = root.aria_min_numeric_value(0.).aria_max_numeric_value(1.).h(px(HEIGHT)).w_full().rounded(pill).bg(c.stroke_2);
         let track = match bar {
             Bar::Value(value) => {
                 track.aria_numeric_value(f64::from(value)).child(div().h_full().w(relative(value)).rounded(pill).bg(c.tone(role).base))

@@ -513,6 +513,22 @@ impl TextSystem {
 
     /// Returns a handle to a line wrapper, for the given font and font size.
     pub fn line_wrapper(self: &Arc<Self>, font: Font, font_size: Pixels) -> LineWrapperHandle {
+        self.line_wrapper_styled(
+            font,
+            font_size,
+            LetterSpacing::default(),
+            TextTransform::None,
+        )
+    }
+
+    /// Fork: [`Self::line_wrapper`] with letter spacing and text transform, so truncated text measures as shown.
+    pub fn line_wrapper_styled(
+        self: &Arc<Self>,
+        font: Font,
+        font_size: Pixels,
+        letter_spacing: LetterSpacing,
+        text_transform: TextTransform,
+    ) -> LineWrapperHandle {
         let lock = &mut self.wrapper_pool.lock();
         let font_id = self.resolve_font(&font);
         let char_widths = lock
@@ -520,8 +536,8 @@ impl TextSystem {
             .or_default()
             .pop()
             .unwrap_or_default();
-        let wrapper =
-            LineWrapper::new(font_id, font_size, self.clone(), char_widths).shown_as(&font);
+        let wrapper = LineWrapper::new(font_id, font_size, self.clone(), char_widths)
+            .shown_as(letter_spacing, text_transform);
 
         LineWrapperHandle {
             wrapper: Some(wrapper),
@@ -568,15 +584,6 @@ impl TextSystem {
     }
 
     fn resolve_font_uncached(&self, font: &Font) -> FontId {
-        // Fork: the face's id, kept under the whole font too: platforms cache faces, not spacing or case.
-        if let Some(face) = font.face() {
-            let font_id = self.resolve_font(&face);
-            let mut font_ids = self.font_ids_by_font.write();
-            if let Some(cached) = font_ids.get(&face).cloned() {
-                font_ids.insert(font.clone(), cached);
-            }
-            return font_id;
-        }
         let mut font_error = None;
         let font_id = {
             let mut font_ids = self.font_ids_by_font.upgradable_read();
@@ -731,17 +738,40 @@ impl WindowTextSystem {
         wrap_width: Option<Pixels>,
         line_clamp: Option<usize>,
     ) -> Result<SmallVec<[WrappedLine; 1]>> {
+        self.shape_text_styled(
+            text,
+            font_size,
+            runs,
+            wrap_width,
+            line_clamp,
+            LetterSpacing::default(),
+            TextTransform::None,
+        )
+    }
+
+    /// Fork: [`Self::shape_text`] with letter spacing and text transform applied after shaping.
+    pub fn shape_text_styled(
+        &self,
+        text: SharedString,
+        font_size: Pixels,
+        runs: &[TextRun],
+        wrap_width: Option<Pixels>,
+        line_clamp: Option<usize>,
+        letter_spacing: LetterSpacing,
+        text_transform: TextTransform,
+    ) -> Result<SmallVec<[WrappedLine; 1]>> {
         let mut runs = runs.iter().filter(|run| run.len > 0).cloned().peekable();
         let mut font_runs = self.font_runs_buffer.take();
 
         let mut lines = SmallVec::new();
         let max_wrap_lines = line_clamp;
         let mut wrapped_lines = 0;
+        let merge_runs = !letter_spacing.0.is_nan();
 
         let mut process_line = |line_text: SharedString, line_start, line_end| {
             font_runs.clear();
 
-            let mut decoration_runs = <Vec<DecorationRun>>::with_capacity(32);
+            let mut decoration_runs = <Vec<DecorationRun>>::new();
             let mut run_start = line_start;
             while run_start < line_end {
                 let Some(run) = runs.peek_mut() else {
@@ -772,12 +802,18 @@ impl WindowTextSystem {
 
                 let font_id = self.resolve_font(&run.font);
                 if let Some(font_run) = font_runs.last_mut()
-                    && font_run.continues(font_id, &run.font)
+                    && merge_runs
+                    && font_run.font.font_id == font_id
                     && !decoration_changed
                 {
                     font_run.font.len += run_len_within_line;
                 } else {
-                    font_runs.push(LayoutRun::new(run_len_within_line, font_id, &run.font));
+                    font_runs.push(LayoutRun::new(
+                        run_len_within_line,
+                        font_id,
+                        letter_spacing,
+                        text_transform,
+                    ));
                 }
 
                 // Preserve the remainder of the run for the next line
@@ -856,13 +892,26 @@ impl WindowTextSystem {
     /// Subsets of the line can be styled independently with the `runs` parameter.
     /// Generally, you should prefer to use [`Self::shape_line`] instead, which
     /// can be painted directly.
-    pub fn layout_line(
+    pub fn layout_line<Text>(
         &self,
-        text: &str,
+        text: Text,
         font_size: Pixels,
         runs: &[TextRun],
         force_width: Option<Pixels>,
-    ) -> Arc<LineLayout> {
+    ) -> Arc<LineLayout>
+    where
+        Text: AsRef<str>,
+        SharedString: From<Text>,
+    {
+        let font_runs = self.font_runs(runs);
+        let layout = self
+            .line_layout_cache
+            .layout_line(text, font_size, &font_runs, force_width);
+        self.font_runs_buffer.set(font_runs);
+        layout
+    }
+
+    fn font_runs(&self, runs: &[TextRun]) -> Vec<LayoutRun> {
         let mut last_run = None::<&TextRun>;
         let mut font_runs = self.font_runs_buffer.take();
         font_runs.clear();
@@ -883,25 +932,19 @@ impl WindowTextSystem {
 
             let font_id = self.resolve_font(&run.font);
             if let Some(font_run) = font_runs.last_mut()
-                && font_run.continues(font_id, &run.font)
+                && font_run.font.font_id == font_id
                 && !decoration_changed
             {
                 font_run.font.len += run.len;
             } else {
-                font_runs.push(LayoutRun::new(run.len, font_id, &run.font));
+                font_runs.push(LayoutRun::from(FontRun {
+                    len: run.len,
+                    font_id,
+                }));
             }
         }
 
-        let layout = self.line_layout_cache.layout_line(
-            &SharedString::new(text),
-            font_size,
-            &font_runs,
-            force_width,
-        );
-
-        self.font_runs_buffer.set(font_runs);
-
-        layout
+        font_runs
     }
 
     /// Returns the shaped layout width of for the given character, in the given font and size.
@@ -1192,12 +1235,6 @@ pub struct Font {
 
     /// The font style.
     pub style: FontStyle,
-
-    /// Fork: shown, not a face: resolution ignores it.
-    pub letter_spacing: LetterSpacing,
-
-    /// Fork: shown, not a face: resolution ignores it.
-    pub text_transform: TextTransform,
 }
 
 impl Default for Font {
@@ -1214,23 +1251,10 @@ pub fn font(family: impl Into<SharedString>) -> Font {
         weight: FontWeight::default(),
         style: FontStyle::default(),
         fallbacks: None,
-        letter_spacing: LetterSpacing::default(),
-        text_transform: TextTransform::default(),
     }
 }
 
 impl Font {
-    /// Fork: the face alone, when this font also says how its letters are shown.
-    fn face(&self) -> Option<Font> {
-        let plain = self.letter_spacing == LetterSpacing::default()
-            && self.text_transform == TextTransform::None;
-        (!plain).then(|| Font {
-            letter_spacing: LetterSpacing::default(),
-            text_transform: TextTransform::None,
-            ..self.clone()
-        })
-    }
-
     /// Set this Font to be bold
     pub fn bold(mut self) -> Self {
         self.weight = FontWeight::BOLD;

@@ -10,17 +10,18 @@ use crate::{
     widgets::{
         anchor::{Anchor, anchor_if},
         control::{control, id_of},
+        forward::element,
         roving,
     },
 };
 
 /// Rows to pick from in `list`, the caller's box: one tab stop, at the row focused, else the current, else the first;
 /// the arrows, Home and End move the focus, Enter and Space activate. A row is `control(.., ListBoxOption, ..)` with
-/// `on_activate` and an id of its own, not its position; a `child` between rows, a heading, takes no focus.
+/// `on_activate` and an id of its own, not its position; a `child` between rows, a heading, takes no focus. `list` is its
+/// element: the caller's style, handlers and key context go to it.
 #[derive(IntoElement)]
 pub struct ListBox {
-    list: Stateful<Div>,
-    name: SharedString,
+    root: Stateful<Div>,
     current: Option<usize>,
     entries: Vec<Entry>,
     /// In a pop: whether the current row, else the first, takes the focus.
@@ -31,7 +32,6 @@ pub struct ListBox {
     role: Aria,
 }
 
-#[expect(clippy::large_enum_variant, reason = "mostly rows: a box would allocate each for nothing")]
 enum Entry {
     Row(Stateful<Div>),
     Other(AnyElement),
@@ -39,7 +39,8 @@ enum Entry {
 
 impl ListBox {
     pub fn new(list: Stateful<Div>, name: impl Into<SharedString>, current: Option<usize>) -> Self {
-        Self { list, name: name.into(), current, entries: Vec::new(), pop: None, driven: false, anchor: None, role: Aria::ListBox }
+        let root = list.role(Aria::ListBox).aria_label(name);
+        Self { root, current, entries: Vec::new(), pop: None, driven: false, anchor: None, role: Aria::ListBox }
     }
 
     pub fn rows(mut self, rows: impl IntoIterator<Item = Stateful<Div>>) -> Self {
@@ -50,6 +51,7 @@ impl ListBox {
     /// A menu of commands, not a list to choose from: its rows are `MenuItem`s, none of them selected.
     pub fn menu(mut self) -> Self {
         self.role = Aria::Menu;
+        self.root = self.root.role(Aria::Menu);
         self
     }
 
@@ -74,6 +76,8 @@ impl ListBox {
     }
 }
 
+element!(ListBox, root, stateful);
+
 impl ParentElement for ListBox {
     fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
         self.entries.extend(elements.into_iter().map(Entry::Other));
@@ -82,7 +86,7 @@ impl ParentElement for ListBox {
 
 impl RenderOnce for ListBox {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { mut list, name, current, mut entries, pop, driven, anchor, role } = self;
+        let Self { root: mut list, current, mut entries, pop, driven, anchor, role } = self;
         let rows = entries.iter_mut().filter_map(|entry| match entry {
             Entry::Row(row) => Some(id_of(row)),
             Entry::Other(_) => None,
@@ -109,7 +113,7 @@ impl RenderOnce for ListBox {
             }
             Entry::Other(other) => other,
         });
-        list.role(role).aria_label(name).children(children).on_key_down(move |event, window, cx| {
+        list.children(children).on_key_down(move |event, window, cx| {
             if let Some(to) = roving::moved(&handles, &event.keystroke.key, window) {
                 handles[to].focus(window, cx);
                 cx.stop_propagation();

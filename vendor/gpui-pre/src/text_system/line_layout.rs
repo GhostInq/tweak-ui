@@ -1,5 +1,5 @@
 use crate::{
-    Font, FontId, GlyphId, LetterSpacing, Pixels, PlatformTextSystem, Point, SharedString, Size,
+    FontId, GlyphId, LetterSpacing, Pixels, PlatformTextSystem, Point, SharedString, Size,
     TextTransform, point, px,
 };
 use collections::{FxHashMap, FxHashSet};
@@ -200,8 +200,15 @@ impl LineLayout {
         text: &str,
         wrap_width: Pixels,
         max_lines: Option<usize>,
+        runs: &[LayoutRun],
         scratch: &mut WrapScratch,
     ) -> SmallVec<[WrapBoundary; 1]> {
+        let has_spacing = runs.iter().any(|run| run.letter_spacing.0 != 0.);
+        let starts: SmallVec<[usize; 64]> = if has_spacing {
+            text.grapheme_indices(true).map(|(index, _)| index).collect()
+        } else {
+            SmallVec::new()
+        };
         let mut boundaries = SmallVec::new();
         let mut current_segment: Option<Range<usize>> = None;
         let mut last_candidate_ix = None;
@@ -270,8 +277,17 @@ impl LineLayout {
                 current_segment = Some(start..end);
             }
 
+            // Fork: exclude trailing letter spacing after the current glyph to match the wrapper's budget.
+            let trailing_spacing = match glyphs.peek() {
+                Some((_, next_index, _))
+                    if has_spacing && starts.binary_search(next_index).is_ok() =>
+                {
+                    spacing_after(runs, self.font_size, index)
+                }
+                _ => px(0.),
+            };
             let next_x = glyphs.peek().map_or(self.width, |(_, _, x)| *x);
-            let width = next_x - last_boundary_x;
+            let width = next_x - last_boundary_x - trailing_spacing;
 
             if width > wrap_width && boundary > last_boundary {
                 // When used line_clamp, we should limit the number of lines.
@@ -320,7 +336,6 @@ pub struct WrapBoundary {
 
 impl WrappedLineLayout {
     /// The length of the underlying text, in utf8 bytes.
-    #[allow(clippy::len_without_is_empty)]
     pub fn len(&self) -> usize {
         self.unwrapped_layout.len
     }
@@ -643,6 +658,7 @@ impl LineLayoutCache {
                     text.as_ref(),
                     wrap_width,
                     max_lines,
+                    runs,
                     &mut self.wrap_scratch.borrow_mut(),
                 )
             } else {
@@ -804,19 +820,17 @@ pub(crate) struct LayoutRun {
 }
 
 impl LayoutRun {
-    pub fn new(len: usize, font_id: FontId, font: &Font) -> Self {
+    pub fn new(
+        len: usize,
+        font_id: FontId,
+        letter_spacing: LetterSpacing,
+        text_transform: TextTransform,
+    ) -> Self {
         Self {
             font: FontRun { len, font_id },
-            letter_spacing: font.letter_spacing,
-            text_transform: font.text_transform,
+            letter_spacing,
+            text_transform,
         }
-    }
-
-    /// Whether text in `font` extends this run.
-    pub fn continues(&self, font_id: FontId, font: &Font) -> bool {
-        self.font.font_id == font_id
-            && self.letter_spacing == font.letter_spacing
-            && self.text_transform == font.text_transform
     }
 }
 
@@ -853,6 +867,15 @@ fn cased(text: &str, runs: &[LayoutRun]) -> Option<String> {
     Some(shown)
 }
 
+fn spacing_after(runs: &[LayoutRun], font_size: Pixels, index: usize) -> Pixels {
+    let mut end = 0;
+    let run = runs.iter().find(|run| {
+        end += run.font.len;
+        index < end
+    });
+    font_size * run.map_or(0., |run| run.letter_spacing.0)
+}
+
 /// Letter spacing between letters, none after the last, so a centered label stays centered: a glyph that starts a
 /// grapheme moves by the spacing of every letter before it. Exact on one line of simple text; a ligature, a wrap and a
 /// reordered script are approximated.
@@ -864,19 +887,11 @@ fn track(layout: &mut LineLayout, text: &str, font_size: Pixels, runs: &[LayoutR
         .grapheme_indices(true)
         .map(|(index, _)| index)
         .collect::<SmallVec<[usize; 64]>>();
-    let spacing_after = |index: usize| {
-        let mut end = 0;
-        let run = runs.iter().find(|run| {
-            end += run.font.len;
-            index < end
-        });
-        font_size * run.map_or(0., |run| run.letter_spacing.0)
-    };
     let (mut offset, mut pending, mut letter) = (px(0.), px(0.), None);
     for glyph in layout.runs.iter_mut().flat_map(|run| run.glyphs.iter_mut()) {
         if letter != Some(glyph.index) && starts.binary_search(&glyph.index).is_ok() {
             offset += pending;
-            pending = spacing_after(glyph.index);
+            pending = spacing_after(runs, font_size, glyph.index);
             letter = Some(glyph.index);
         }
         glyph.position.x += offset;
@@ -959,7 +974,25 @@ impl AsCacheKeyRef for CacheKeyRef<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::GlyphId;
+    use crate::{GlyphId, NoopTextSystem, TextRun, TextSystem, WindowTextSystem, font};
+
+    #[test]
+    fn shape_line_shares_its_text_with_the_layout_cache() {
+        let text_system =
+            WindowTextSystem::new(Arc::new(TextSystem::new(Arc::new(NoopTextSystem::new()))));
+        // Long enough to be stored on the heap rather than inline.
+        let text = SharedString::from("let value = compute_something(argument_one, argument_two);");
+        let runs = [TextRun {
+            len: text.len(),
+            font: font(".ZedMono"),
+            ..Default::default()
+        }];
+
+        text_system.shape_line(text.clone(), px(14.), &runs, None);
+        let state = text_system.line_layout_cache.state.borrow();
+        let (key, _) = state.current_frame.lines.iter().next().unwrap();
+        assert_eq!(key.text.as_ptr(), text.as_ptr());
+    }
 
     fn glyph_at(x: f32, index: usize) -> ShapedGlyph {
         ShapedGlyph {
@@ -1004,7 +1037,7 @@ mod tests {
         layout.len = "你好".len();
         assert_eq!(
             layout
-                .compute_wrap_boundaries("你好", px(15.), None, &mut WrapScratch::default())
+                .compute_wrap_boundaries("你好", px(15.), None, &[], &mut WrapScratch::default())
                 .as_slice(),
             &[WrapBoundary {
                 run_ix: 0,
@@ -1017,7 +1050,7 @@ mod tests {
         layout.len = 1;
         assert!(
             layout
-                .compute_wrap_boundaries("a", px(10.), None, &mut WrapScratch::default())
+                .compute_wrap_boundaries("a", px(10.), None, &[], &mut WrapScratch::default())
                 .is_empty()
         );
     }
@@ -1038,7 +1071,13 @@ mod tests {
             layout.width = px(indices.len() as f32 * 10.);
             layout.len = text.len();
             assert_eq!(
-                layout.compute_wrap_boundaries(text, px(40.), None, &mut WrapScratch::default()),
+                layout.compute_wrap_boundaries(
+                    text,
+                    px(40.),
+                    None,
+                    &[],
+                    &mut WrapScratch::default()
+                ),
                 expected_boundaries
                     .into_iter()
                     .map(|glyph_ix| WrapBoundary {
@@ -1064,7 +1103,7 @@ mod tests {
         layout.len = text.len();
         assert_eq!(
             layout
-                .compute_wrap_boundaries(text, px(60.), None, &mut WrapScratch::default())
+                .compute_wrap_boundaries(text, px(60.), None, &[], &mut WrapScratch::default())
                 .as_slice(),
             &[WrapBoundary {
                 run_ix: 0,
