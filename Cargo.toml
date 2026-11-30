@@ -4,6 +4,14 @@ default-members = ["gallery"]
 exclude = ["vendor"]
 resolver = "3"
 
+# Every crate opts in with `[lints] workspace = true`; `scripts/check.ps1` denies warnings.
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+undocumented_unsafe_blocks = "warn"
+allow_attributes_without_reason = "warn"
+
 [workspace.dependencies]
 gpui-kit = "=0.11.0"
 # A video stage's decoders (tweak-ui's `video`): AVFoundation on macOS, Media Foundation on Windows. `windows` is

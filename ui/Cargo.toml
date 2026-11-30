@@ -38,3 +38,6 @@ objc2-foundation = { workspace = true, optional = true }
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, optional = true }
+
+[lints]
+workspace = true

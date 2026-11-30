@@ -13,3 +13,6 @@ shot = ["gpui-kit/test-support"]
 gpui-kit = { workspace = true }
 tweak-theme = { path = "../theme" }
 tweak-ui = { path = "../ui", features = ["video"] }
+
+[lints]
+workspace = true
