@@ -159,6 +159,53 @@ fn a_press_on_the_area_beside_it_closes_it_and_goes_no_further() {
     assert_eq!(run.clicks.get(), 1, "and with it closed the area gets it");
 }
 
+/// The same menu with its openness in the caller's cell, and what it was told.
+struct Kept {
+    root: FocusHandle,
+    open: Rc<Cell<bool>>,
+    told: Rc<RefCell<Vec<bool>>>,
+    picked: Rc<RefCell<Vec<usize>>>,
+}
+
+impl Render for Kept {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let (open, told, picked) = (self.open.clone(), self.told.clone(), self.picked.clone());
+        let area = div().id("files").absolute().left(px(100.)).top(px(0.)).w(px(500.)).h_full();
+        let menu = context_menu("File", area, [Item::new("Rename"), Item::new("Delete")], move |at, _, _| picked.borrow_mut().push(at));
+        let kept = self.open.get();
+        navigable(div().size_full()).track_focus(&self.root).child(menu.open(kept, move |now, _, _| {
+            open.set(now);
+            told.borrow_mut().push(now);
+        }))
+    }
+}
+
+#[test]
+fn a_menu_the_caller_keeps_says_each_open_and_close_and_the_caller_can_close_it() {
+    let mut cx = app();
+    cx.update(|cx| set_knobs(cx, Knobs { motion: Motion::None, ..Knobs::default() }));
+    let (open, told, picked) = (Rc::new(Cell::new(false)), Rc::new(RefCell::new(Vec::new())), Rc::new(RefCell::new(Vec::new())));
+    let window = window_of(&mut cx, {
+        let (open, told, picked) = (open.clone(), told.clone(), picked.clone());
+        move |root| Kept { root, open, told, picked }
+    });
+    draw(&mut cx, window);
+    right_click(&mut cx, window, 200., 150.);
+    draw(&mut cx, window);
+    assert_eq!((open.get(), told.borrow().clone()), (true, vec![true]), "a right press opens it");
+    press(&mut cx, window, "escape");
+    draw(&mut cx, window);
+    assert_eq!((open.get(), told.borrow().clone()), (false, vec![true, false]), "Escape closes it, and says so");
+
+    right_click(&mut cx, window, 200., 150.);
+    draw(&mut cx, window);
+    open.set(false);
+    cx.update_window(window, |_, window, _| window.refresh()).unwrap();
+    draw(&mut cx, window);
+    click(&mut cx, window, 210., row(150., 0, false));
+    assert!(picked.borrow().is_empty(), "closed by the caller, it is gone");
+}
+
 #[test]
 fn near_the_windows_bottom_it_opens_above_the_point() {
     let mut run = Run::new();

@@ -32,6 +32,8 @@ pub struct Knobs {
     /// `veil` and `frost` of what opens over the page (menus, the tweaks, dialogs): their text sits over anything.
     pub pop_veil: f32,
     pub pop_frost: f32,
+    /// `lift` of what opens over the page: 1 the web's step, 0 a pop the page's own color.
+    pub pop_lift: f32,
     pub density: Density,
     /// Radius of the largest step, px; every other step is a fraction of it.
     pub radius: f32,
@@ -72,6 +74,7 @@ impl Default for Knobs {
             lens: 12.,
             pop_veil: 0.82,
             pop_frost: 14.,
+            pop_lift: 1.,
             density: Density::Comfortable,
             radius: 16.,
             text: 15.,
@@ -151,6 +154,14 @@ impl Knobs {
         self.media.as_ref().filter(|_| matches!(self.stage, Stage::Image | Stage::Video))
     }
 
+    /// Moves to `stage`. A picture is no clip: from `image` to `video` or back drops the file, any other stage keeps it.
+    pub fn set_stage(&mut self, stage: Stage) {
+        if matches!((self.stage, stage), (Stage::Image, Stage::Video) | (Stage::Video, Stage::Image)) {
+            self.media = None;
+        }
+        self.stage = stage;
+    }
+
     /// The accent drawn: `auto` takes what the media on the stage suggested.
     pub fn accent_color(&self, picked: Option<&Picked>) -> Oklch {
         self.accent.color(picked.filter(|picked| self.stage_media() == Some(&picked.media)).and_then(|picked| picked.accent))
@@ -176,6 +187,16 @@ mod tests {
     fn a_partial_file_fills_the_rest_with_defaults() {
         let knobs: Knobs = serde_json::from_str(r#"{ "mode": "light", "radius": 4 }"#).unwrap();
         assert_eq!(knobs, Knobs { mode: Mode::Light, radius: 4., ..Knobs::default() });
+    }
+
+    #[test]
+    fn a_file_stays_across_stages_but_not_between_image_and_video() {
+        let mut knobs = Knobs { stage: Stage::Image, media: Some("/a.png".into()), ..Knobs::default() };
+        knobs.set_stage(Stage::Clean);
+        knobs.set_stage(Stage::Image);
+        assert!(knobs.stage_media().is_some());
+        knobs.set_stage(Stage::Video);
+        assert_eq!((knobs.stage, knobs.media), (Stage::Video, None));
     }
 
     #[test]

@@ -20,6 +20,7 @@ use crate::widgets::{
 use crate::{Text, motion::present, tokens};
 
 type OnPick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+type OnOpen = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 
 /// A command of a context menu.
 pub struct Item {
@@ -64,6 +65,7 @@ pub struct ContextMenu {
     root: Stateful<Div>,
     items: Vec<Item>,
     on_pick: OnPick,
+    kept: Option<(bool, OnOpen)>,
 }
 
 /// A menu named `name`, over `area`: an element with an id, which is the menu's key.
@@ -73,26 +75,40 @@ pub fn context_menu(
     items: impl IntoIterator<Item = Item>,
     on_pick: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> ContextMenu {
-    ContextMenu { name: name.into(), root: area, items: items.into_iter().collect(), on_pick: Rc::new(on_pick) }
+    ContextMenu { name: name.into(), root: area, items: items.into_iter().collect(), on_pick: Rc::new(on_pick), kept: None }
+}
+
+impl ContextMenu {
+    /// The caller keeps whether it is open, as a `Dropdown`'s does: `open` says, `on_open(true)` comes at a right press and
+    /// `on_open(false)` at each close the menu makes. The caller can close it too (Escape it answers itself, a list that
+    /// changes under it), and gives the focus back then.
+    pub fn open(mut self, open: bool, on_open: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
+        self.kept = Some((open, Rc::new(on_open)));
+        self
+    }
 }
 
 element!(ContextMenu, root, stateful);
 
 impl RenderOnce for ContextMenu {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { name, root: mut area, items, on_pick } = self;
+        let Self { name, root: mut area, items, on_pick, kept } = self;
         let id = id_of(&mut area);
         let state = window.use_keyed_state((id.clone(), "state"), cx, |_, cx| PopoverState::new(false, cx));
         let at: Entity<Point<Pixels>> = window.use_keyed_state((id.clone(), "at"), cx, |_, _| Point::default());
         let was: Entity<bool> = window.use_keyed_state((id.clone(), "was"), cx, |_, _| false);
-        let open = state.read(cx).is_open();
+        let open = kept.as_ref().map_or_else(|| state.read(cx).is_open(), |(open, _)| *open);
+        let told = kept.map(|(_, on_open)| on_open);
         let shown = present((id.clone(), "present"), open, window, cx);
         let first = !was.update(cx, |was, _| mem::replace(was, open)) && open;
 
-        let (opens, point) = (state.clone(), at.clone());
+        let (opens, point, told_open) = (state.clone(), at.clone(), told.clone());
         let area = area.on_mouse_down(MouseButton::Right, move |event, window, cx| {
             point.update(cx, |point, _| *point = event.position);
             opens.update(cx, |state, cx| state.show(window, cx));
+            if let Some(on_open) = &told_open {
+                on_open(true, window, cx);
+            }
         });
         if !shown.should_render() {
             return area;
@@ -100,7 +116,12 @@ impl RenderOnce for ContextMenu {
 
         let close: Close = {
             let state = state.clone();
-            Rc::new(move |window, cx| state.update(cx, |state, cx| state.dismiss(window, cx)))
+            Rc::new(move |window, cx| {
+                state.update(cx, |state, cx| state.dismiss(window, cx));
+                if let Some(on_open) = &told {
+                    on_open(false, window, cx);
+                }
+            })
         };
         let t = tokens(cx);
         let mut menu = ListBox::new(

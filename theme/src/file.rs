@@ -1,6 +1,8 @@
 //! The theme file: a patch over a preset, kept as the user wrote it, never the resolved result, so a key left out keeps
 //! following its preset.
 
+use std::sync::OnceLock;
+
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 
@@ -54,32 +56,94 @@ pub fn extending(preset: &str) -> Patch {
     Patch::from_iter([("version".into(), VERSION.into()), ("extends".into(), preset.into())])
 }
 
+/// Normalizes a non-persistent defaults patch: strips file-level metadata so the file keeps naming the preset.
+pub fn defaults(mut patch: Patch) -> Patch {
+    patch.remove("version");
+    patch.remove("extends");
+    patch
+}
+
+struct Preset {
+    name: &'static str,
+    knobs: Knobs,
+    overrides: Overrides,
+}
+
+fn preset(name: &str) -> &'static Preset {
+    static CACHE: OnceLock<Vec<Preset>> = OnceLock::new();
+    let presets = CACHE.get_or_init(|| {
+        PRESETS
+            .into_iter()
+            .map(|(name, json)| {
+                let patch = parse(json).expect("presets parse");
+                let (mut knobs, mut overrides) = (Knobs::default(), Overrides::default());
+                apply_patch(&patch, &mut knobs, &mut overrides);
+                Preset { name, knobs, overrides }
+            })
+            .collect()
+    });
+    presets.iter().find(|preset| preset.name == name).unwrap_or_else(|| {
+        log::warn!("theme: no preset {name}");
+        presets.iter().find(|preset| preset.name == BASE.0).expect("base preset exists")
+    })
+}
+
 /// The preset the last layer names, over the defaults, then each layer's keys in turn; a bad or unknown value is
 /// skipped with a log, so the layer below keeps that key.
 pub fn read(layers: &[&Patch]) -> (Knobs, Overrides) {
     let named = layers.iter().rev().find_map(|layer| layer.get("extends")?.as_str()).unwrap_or(BASE.0);
-    let (_, json) = PRESETS.into_iter().find(|(preset, _)| *preset == named).unwrap_or_else(|| {
-        log::warn!("theme: no preset {named}");
-        BASE
-    });
-    let preset = parse(json).expect("presets parse");
-    let (mut knobs, mut overrides) = (Knobs::default(), Overrides::default());
-    for (key, value) in [&preset].into_iter().chain(layers.iter().copied()).flatten() {
+    let base = preset(named);
+    let (mut knobs, mut overrides) = (base.knobs.clone(), base.overrides.clone());
+    for layer in layers {
+        apply_patch(layer, &mut knobs, &mut overrides);
+    }
+    (knobs, overrides)
+}
+
+fn apply_patch(patch: &Patch, knobs: &mut Knobs, overrides: &mut Overrides) {
+    for (key, value) in patch {
         match (key.as_str(), value) {
             ("version", _) | ("extends", Value::String(_)) => {}
             ("extends", _) => log::warn!("theme: extends skipped: not a name"),
-            ("overrides", Value::Object(set)) => set.iter().for_each(|(key, value)| trial(&mut overrides, key, value)),
+            ("overrides", Value::Object(set)) => set.iter().for_each(|(key, value)| trial(overrides, key, value)),
             ("overrides", _) => log::warn!("theme: overrides skipped: not an object"),
-            _ => trial(&mut knobs, key, value),
+            _ => trial(knobs, key, value),
         }
     }
-    (knobs, overrides)
 }
 
 /// Each knob `after` changes from `before`, whole: what a change writes, so the rest keeps following the preset.
 pub fn changes(before: &Knobs, after: &Knobs) -> Patch {
     let (Value::Object(before), Value::Object(after)) = (object(before), object(after)) else { return Patch::new() };
     after.into_iter().filter(|(key, value)| before.get(key) != Some(value)).collect()
+}
+
+/// Validates only the knobs `next` changes from `current` with `read`'s acceptance, updates `current` with accepted
+/// values, and returns their patch; any value whose JSON round trip fails is skipped and logged.
+pub fn edit(current: &mut Knobs, next: &Knobs) -> Patch {
+    let mut delta = Patch::new();
+    if current == next {
+        return delta;
+    }
+    macro_rules! check {
+        ($($field:ident),+ $(,)?) => {
+            let Knobs { $($field),+ } = current;
+            $(
+                if *$field != next.$field {
+                    let encoded = object(&next.$field);
+                    if let Some(read) = round_trip(stringify!($field), encoded.clone()) {
+                        *$field = read;
+                        delta.insert(stringify!($field).into(), encoded);
+                    }
+                }
+            )+
+        };
+    }
+    check!(
+        accent, mode, contrast, ground, lift, tint, surface, veil, frost, lens, pop_veil, pop_frost, pop_lift, density, radius, text, font,
+        mono, fallbacks, style, stage, media, blur, dim, fps, nose, motion,
+    );
+    delta
 }
 
 /// `over` laid on `into`; objects merge key by key.
@@ -105,11 +169,23 @@ fn trial<T: Serialize + DeserializeOwned + Default>(into: &mut T, key: &str, val
         }
         merge(slot, value.clone());
     }
-    match serde_json::from_value::<T>(whole) {
+    if let Some(read) = round_trip(key, whole) {
+        *into = read;
+    }
+}
+
+fn round_trip<T: Serialize + DeserializeOwned>(key: &str, value: Value) -> Option<T> {
+    match serde_json::from_value::<T>(value) {
         // A number past f32 reads as infinity, which writes as null: only a round trip shows it.
-        Ok(read) if serde_json::from_value::<T>(object(&read)).is_ok() => *into = read,
-        Ok(_) => log::warn!("theme: {key} skipped: out of range"),
-        Err(error) => log::warn!("theme: {key} skipped: {error}"),
+        Ok(read) if serde_json::from_value::<T>(object(&read)).is_ok() => Some(read),
+        Ok(_) => {
+            log::warn!("theme: {key} skipped: out of range");
+            None
+        }
+        Err(error) => {
+            log::warn!("theme: {key} skipped: {error}");
+            None
+        }
     }
 }
 
@@ -124,7 +200,7 @@ mod tests {
     use crate::{
         accent::Accent,
         color::Oklch,
-        knobs::{Mode, Motion, Style, Surface},
+        knobs::{Choices, Density, Mode, Motion, Stage, Style, Surface},
     };
 
     fn knobs(json: &str) -> Knobs {
@@ -241,5 +317,118 @@ mod tests {
         assert_eq!(changes(&before, &Knobs { contrast: 0.816, ..before.clone() })["contrast"].to_string(), "0.816");
         patch.extend(delta);
         assert_eq!(read(&[&patch]).0, after);
+    }
+
+    #[test]
+    fn defaults_strips_version_and_extends_and_keeps_other_keys() {
+        let raw = parse(r##"{ "version": 9, "extends": "web", "font": "Noto Sans", "overrides": { "page": "#111111" } }"##).unwrap();
+        let cleaned = defaults(raw);
+        assert!(!cleaned.contains_key("version") && !cleaned.contains_key("extends"));
+        assert_eq!(cleaned["font"], "Noto Sans");
+        assert_eq!(cleaned["overrides"]["page"], "#111111");
+    }
+
+    #[test]
+    fn edit_skips_invalid_values_and_accepts_valid_siblings() {
+        let mut current = read(&[&extending("hud")]).0;
+        let orig_contrast = current.contrast;
+        let orig_accent = current.accent;
+        let next = Knobs {
+            contrast: f32::NAN,
+            ground: f32::INFINITY,
+            lift: f32::NEG_INFINITY,
+            accent: Accent::Set(Oklch::new(1.5, 0.2, 30.)),
+            radius: 12.,
+            nose: false,
+            ..current.clone()
+        };
+        let delta = edit(&mut current, &next);
+        assert_eq!(
+            (delta.len(), delta.get("radius").and_then(Value::as_f64), delta.get("nose").and_then(Value::as_bool)),
+            (2, Some(12.), Some(false))
+        );
+        assert_eq!(current.contrast, orig_contrast);
+        assert_eq!(current.accent, orig_accent);
+        assert!((current.radius, current.nose) == (12., false));
+    }
+
+    #[test]
+    fn edit_matches_read_across_edits() {
+        let def = defaults(parse(r##"{ "font": "Noto Sans", "fallbacks": ["Meiryo"], "overrides": { "page": "#141414" } }"##).unwrap());
+        let mut file = parse(r##"{ "version": 1, "extends": "hud", "contrast": 1.1, "overrides": { "text": "#EEEEEE" } }"##).unwrap();
+        let mut session = parse(r#"{ "radius": 6, "accent": { "h": 30 } }"#).unwrap();
+        let (mut knobs, overrides) = read(&[&def, &file, &session]);
+        let mut rng = 0x9E37_79B9_7F4A_7C15u64;
+        fn next_u64(rng: &mut u64) -> u64 {
+            *rng ^= *rng << 13;
+            *rng ^= *rng >> 7;
+            *rng ^= *rng << 17;
+            *rng
+        }
+        fn pick_f32(rng: &mut u64, lo: f32, hi: f32) -> f32 {
+            match next_u64(rng) % 12 {
+                0 => f32::NAN,
+                1 => f32::INFINITY,
+                2 => f32::MAX,
+                _ => lo + (next_u64(rng) % 10_000) as f32 / 10_000. * (hi - lo),
+            }
+        }
+        for step in 0..80 {
+            let mut candidate = knobs.clone();
+            match (step + 3) % 13 {
+                0 => {
+                    candidate.accent = if step % 2 == 1 {
+                        Accent::AUTO
+                    } else {
+                        Accent::Set(Oklch::new(pick_f32(&mut rng, 0., 1.2), pick_f32(&mut rng, 0., 0.5), pick_f32(&mut rng, -30., 400.)))
+                    }
+                }
+                1 => candidate.mode = Mode::ALL[next_u64(&mut rng) as usize % Mode::ALL.len()],
+                2 => candidate.contrast = pick_f32(&mut rng, 0.5, 1.5),
+                3 => {
+                    candidate.ground = pick_f32(&mut rng, -0.1, 0.15);
+                    candidate.lift = pick_f32(&mut rng, 0., 1.5);
+                    candidate.tint = pick_f32(&mut rng, 0., 1.);
+                }
+                4 => candidate.surface = Surface::ALL[next_u64(&mut rng) as usize % Surface::ALL.len()],
+                5 => {
+                    candidate.veil = pick_f32(&mut rng, 0., 1.);
+                    candidate.frost = pick_f32(&mut rng, 0., 32.);
+                    candidate.lens = pick_f32(&mut rng, 0., 40.);
+                    candidate.pop_veil = pick_f32(&mut rng, 0., 1.);
+                    candidate.pop_frost = pick_f32(&mut rng, 0., 32.);
+                    candidate.pop_lift = pick_f32(&mut rng, 0., 1.5);
+                }
+                6 => candidate.density = Density::ALL[next_u64(&mut rng) as usize % Density::ALL.len()],
+                7 => {
+                    candidate.radius = pick_f32(&mut rng, 0., 28.);
+                    candidate.text = pick_f32(&mut rng, 12., 19.);
+                }
+                8 => {
+                    candidate.font = ["Inter", "Chakra Petch", "system-ui"][next_u64(&mut rng) as usize % 3].into();
+                    candidate.mono = ["JetBrains Mono", "Consolas"][next_u64(&mut rng) as usize % 2].into();
+                    candidate.fallbacks = if step % 3 == 0 { vec![] } else { vec!["Exo 2".into(), "Noto Sans".into()] };
+                }
+                9 => candidate.style = Style::ALL[next_u64(&mut rng) as usize % Style::ALL.len()],
+                10 => {
+                    candidate.stage = Stage::ALL[next_u64(&mut rng) as usize % Stage::ALL.len()];
+                    candidate.media = (step % 2 == 0).then(|| "/art/bg.png".into());
+                }
+                11 => {
+                    candidate.blur = pick_f32(&mut rng, 0., 48.);
+                    candidate.dim = pick_f32(&mut rng, 0., 1.);
+                    candidate.fps = pick_f32(&mut rng, 1., 60.);
+                }
+                _ => {
+                    candidate.nose = next_u64(&mut rng).is_multiple_of(2);
+                    candidate.motion = Motion::ALL[next_u64(&mut rng) as usize % Motion::ALL.len()];
+                }
+            }
+            let delta = edit(&mut knobs, &candidate);
+            session.retain(|key, _| !delta.contains_key(key));
+            file.extend(delta);
+            let reloaded = read(&[&def, &file, &session]);
+            assert_eq!((&knobs, &overrides), (&reloaded.0, &reloaded.1), "step {step}");
+        }
     }
 }

@@ -13,8 +13,8 @@ use gpui_kit::{
 };
 
 use super::{
-    Dropdown, Item, ListBox, Slider, callout, clipped, collapsible, context_menu, dialog_card, field, list_option, long_list, navigable,
-    number_input, popover, popover_at, progress, radio_group, rows, segmented, tabs, text_field,
+    Dropdown, Item, ListBox, Slider, callout, clipped, collapsible, context_menu, dialog_card, field, keycap_button, list_option,
+    long_list, navigable, number_input, popover, popover_at, progress, radio_group, rows, segmented, tabs, text_field,
 };
 use crate::{
     Role, Text,
@@ -39,6 +39,7 @@ fn builders() -> Vec<(&'static str, Make)> {
         ("slider", Box::new(|hits, _, _| used(Slider::new("d", "D", 0.5, (0., 1.), |_, _, _| {}), hits))),
         ("progress", Box::new(|hits, _, _| used(progress("e", "E", 0.5), hits))),
         ("clipped", Box::new(|hits, _, _| used(clipped("f", Text::Body, "Clipped"), hits))),
+        ("keycap button", Box::new(|hits, _, cx| used(keycap_button("k", "Ctrl K", "Bind", cx), hits))),
         (
             "number input",
             Box::new(|hits, window, cx| {

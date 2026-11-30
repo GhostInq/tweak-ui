@@ -335,7 +335,7 @@ impl Render for Folder {
             }
             open.set(match event {
                 MenuEvent::Open(open) => open,
-                MenuEvent::Pick(_) => false,
+                MenuEvent::Pick(_) | MenuEvent::PickIn(..) => false,
             });
             this.update(cx, |_, cx| cx.notify()).ok();
         };
@@ -393,4 +393,94 @@ fn a_dropdown_that_mounts_open_puts_the_focus_on_its_first_option() {
     crate::testing::draw(&mut cx, window.into());
     press(&mut cx, window.into(), "enter");
     assert_eq!(current.get(), 0, "Enter picks the option that has the focus");
+}
+
+#[test]
+fn typing_in_an_editable_dropdown_keeps_the_focus_in_the_field_until_down_enters_the_list() {
+    use gpui_kit::{Keystroke, component::input::InputEvent};
+    let mut cx = app();
+    let (open, current) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(usize::MAX)));
+    let window = cx.add_window({
+        let (open, current) = (open.clone(), current.clone());
+        move |window, cx| {
+            let root = cx.focus_handle();
+            root.focus(window, cx);
+            let state = cx.new(|cx| InputState::new(window, cx));
+            let opened = open.clone();
+            cx.subscribe(&state, move |_, _, event: &InputEvent, _| {
+                if matches!(event, InputEvent::Change) {
+                    opened.set(true);
+                }
+            })
+            .detach();
+            Folder { root, state, open, current }
+        }
+    });
+    let in_field = |cx: &mut TestAppContext| window.update(cx, |view, window, cx| view.state.focus_handle(cx).is_focused(window)).unwrap();
+    let value = |cx: &mut TestAppContext| window.read_with(cx, |view, cx| view.state.read(cx).value().to_string()).unwrap();
+    click(&mut cx, window.into(), 20., 15.);
+    assert!(in_field(&mut cx));
+    for key in ["a", "b"] {
+        cx.update_window(window.into(), |_, window, cx| {
+            window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
+        })
+        .unwrap();
+        crate::testing::draw(&mut cx, window.into());
+        crate::testing::draw(&mut cx, window.into());
+        assert!(open.get(), "typing '{key}' opens the list");
+        assert!(in_field(&mut cx), "focus stays in the field after typing '{key}'");
+    }
+    assert_eq!(value(&mut cx), "ab", "both characters reached the field");
+    press(&mut cx, window.into(), "down enter");
+    assert_eq!((current.get(), open.get()), (0, false), "Down enters the list so Enter picks its first option");
+    assert!(in_field(&mut cx), "and the focus returns to the field");
+}
+
+/// Thirty options; picks go to `picked`.
+struct Long {
+    root: FocusHandle,
+    open: Rc<Cell<bool>>,
+    picked: Rc<Cell<usize>>,
+}
+
+impl Render for Long {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (open, picked, this) = (self.open.clone(), self.picked.clone(), cx.weak_entity());
+        let select = Dropdown::new(
+            |label| div().id("long").w(px(200.)).h(px(30.)).child(label),
+            "Long",
+            (0..30).map(|at| format!("Option {at}")),
+            10,
+            move |event, _, cx| {
+                if let MenuEvent::Pick(at) = event {
+                    picked.set(at);
+                }
+                open.set(matches!(event, MenuEvent::Open(true)));
+                this.update(cx, |_, cx| cx.notify()).ok();
+            },
+        )
+        .open(self.open.get());
+        navigable(div().size_full()).track_focus(&self.root).child(select)
+    }
+}
+
+#[test]
+fn a_long_dropdown_opens_on_its_current_option_every_time_and_has_a_scrollbar() {
+    let mut cx = app();
+    let (open, picked) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(usize::MAX)));
+    let window = window_of(&mut cx, {
+        let (open, picked) = (open.clone(), picked.clone());
+        move |root| Long { root, open, picked }
+    });
+    // The list's top is 34 px down (30 px trigger, 4 px gap): a press 14 px into it lands on its first visible option.
+    for _ in 0..2 {
+        open.set(true);
+        cx.update_window(window, |_, window, _| window.refresh()).unwrap();
+        crate::testing::draw(&mut cx, window);
+        crate::testing::draw(&mut cx, window);
+        assert!(gpui_kit::VisualTestContext::from_window(window, &cx).debug_bounds("scrollbar-overlay").is_some());
+        click(&mut cx, window, 20., 48.);
+        assert_eq!(picked.get(), 10, "the current option is the first in view");
+        picked.set(usize::MAX);
+    }
 }

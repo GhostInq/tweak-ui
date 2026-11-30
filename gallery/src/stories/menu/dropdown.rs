@@ -19,11 +19,17 @@ const FOLDERS: [&str; 3] = ["C:\\Projects", "D:\\Archive", "E:\\Shared drive"];
 /// Which select: as wide as its trigger, a wide list from its start, a wide list to its end.
 const SELECTS: usize = 3;
 
+const ACTIONS: [&str; 3] = ["Copy", "Move", "Open with"];
+const OPENERS: [&str; 3] = ["Editor", "Viewer", "Browser"];
+
 struct Selects {
     /// Each select's current option, and whether its list is open.
     state: [(usize, bool); SELECTS],
     folder: Entity<InputState>,
     folder_open: bool,
+    branch_open: bool,
+    /// The last pick of the select with a branch: the option, then the item of its branch.
+    branch_picked: Option<(usize, Option<usize>)>,
 }
 
 pub fn make(window: &mut Window, cx: &mut App) -> AnyView {
@@ -31,6 +37,8 @@ pub fn make(window: &mut Window, cx: &mut App) -> AnyView {
         state: [(0, false); SELECTS],
         folder: cx.new(|cx| InputState::new(window, cx).default_value(FOLDERS[0])),
         folder_open: false,
+        branch_open: false,
+        branch_picked: None,
     })
 }
 
@@ -39,10 +47,26 @@ impl Selects {
         let on_event = setter(cx, move |this: &mut Self, event| match event {
             MenuEvent::Pick(at) => this.state[which] = (at, false),
             MenuEvent::Open(open) => this.state[which].1 = open,
+            MenuEvent::PickIn(..) => {}
         });
         let (current, open) = self.state[which];
         let id = ("dropdown", which);
         Dropdown::new(move |label| select_face(id, label, cx).w(px(width)), "Surface", OPTIONS, current, on_event).open(open)
+    }
+
+    /// An option that opens a list of its own beside it.
+    fn branched(&self, cx: &mut Context<Self>) -> Dropdown {
+        let open = self.branch_open;
+        let on_event = setter(cx, move |this: &mut Self, event| match event {
+            MenuEvent::Pick(at) => (this.branch_picked, this.branch_open) = (Some((at, None)), false),
+            MenuEvent::PickIn(at, item) => (this.branch_picked, this.branch_open) = (Some((at, Some(item))), false),
+            MenuEvent::Open(open) => this.branch_open = open,
+        });
+        let current = self.branch_picked.map_or(usize::MAX, |(at, _)| at);
+        let picked = self.branch_picked.and_then(|(_, item)| item);
+        Dropdown::new(move |label| select_face("branch", label, cx).w(px(160.)), "Action", ACTIONS, current, on_event)
+            .branch(2, OPENERS, picked)
+            .open(open)
     }
 
     /// A field with a chevron: typing is the field's, the chevron and Down open the list of folders.
@@ -57,6 +81,7 @@ impl Selects {
                         this.folder_open = false;
                     }
                     MenuEvent::Open(open) => this.folder_open = open,
+                    MenuEvent::PickIn(..) => {}
                 }
                 cx.notify();
             })
@@ -91,6 +116,11 @@ impl Render for Selects {
                             .child(self.select(2, 110., cx).width(px(240.)).align(Align::End)),
                     )
                     .child(hint("The first list lines up with its trigger's start, the second with its end.", cx)),
+            )
+            .child(
+                section("A BRANCH", cx)
+                    .child(self.branched(cx))
+                    .child(hint("Hovering Open with, or Right on it, opens its list beside it; Left or Escape closes that list.", cx)),
             )
             .child(
                 section("EDITABLE", cx)

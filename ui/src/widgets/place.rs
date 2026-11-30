@@ -65,22 +65,37 @@ pub(crate) fn watch(seen: &Entity<Seen>, away: Option<Close>) -> impl Fn(Bounds<
     }
 }
 
-/// Where a popup was drawn last, for a press on it not to be one outside its trigger, which holds it.
+/// Where a popup, and the one it opens beside itself, were drawn last, for a press on either not to be one outside its
+/// trigger, which holds them.
 #[derive(Clone, Default)]
-pub(crate) struct Over(Rc<Cell<Bounds<Pixels>>>);
+pub(crate) struct Over(Rc<[Cell<Bounds<Pixels>>; 2]>);
 
 impl Over {
     /// `popup` in a box that notes where it is drawn.
     pub(crate) fn mark(&self, popup: impl IntoElement) -> Div {
-        let cell = self.0.clone();
-        div().child(popup).on_prepaint(move |bounds, _, _| cell.set(bounds))
+        self.note(0, popup)
     }
 
-    /// `trigger`, closing on a press that is on neither it nor the marked popup.
+    /// `popup` the marked one opens beside itself, noted the same way.
+    pub(crate) fn mark_beside(&self, popup: impl IntoElement) -> Div {
+        self.note(1, popup)
+    }
+
+    /// The beside popup is gone: a press where it was is outside again.
+    pub(crate) fn clear_beside(&self) {
+        self.0[1].set(Bounds::default());
+    }
+
+    fn note(&self, slot: usize, popup: impl IntoElement) -> Div {
+        let this = self.0.clone();
+        div().child(popup).on_prepaint(move |bounds, _, _| this[slot].set(bounds))
+    }
+
+    /// `trigger`, closing on a press that is on neither it nor a marked popup.
     pub(crate) fn outside(&self, trigger: Stateful<Div>, close: Close) -> Stateful<Div> {
-        let cell = self.0.clone();
+        let this = self.0.clone();
         trigger.on_mouse_down_out(move |event, window, cx| {
-            if !cell.get().contains(&event.position) {
+            if !this.iter().any(|cell| cell.get().contains(&event.position)) {
                 close(window, cx);
             }
         })

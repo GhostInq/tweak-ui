@@ -1,8 +1,12 @@
 use gpui_kit::base::StyledExt;
-use gpui_kit::{AnyElement, App, Bounds, Deferred, Div, Hsla, IntoElement, Nose, Pixels, Styled, Window, deferred, div, prelude::*, px};
+use gpui_kit::{
+    AnyElement, App, Bounds, Deferred, Div, Hsla, IntoElement, Nose, Pixels, Styled, Window, canvas, deferred, div, prelude::*, px,
+};
 
 use crate::{
-    Face, Radius, tokens,
+    Face, Radius,
+    stage::paint_grid,
+    tokens,
     widgets::forward::{bare, dress, element},
 };
 
@@ -110,14 +114,15 @@ pub(crate) fn pop_bare(cx: &App) -> (Div, Pixels) {
 }
 
 /// A `pop` for `target`, and the gap to leave between them. It points at the target with a nose on the side that
-/// faces it, unless the theme has noses off.
+/// faces it, unless the theme has noses off. A theme with no rounding gets a sharp wedge, as square as the rest.
 pub fn pop_toward(target: Bounds<Pixels>, cx: &App) -> (Div, Pixels) {
     let t = tokens(cx);
     if !t.nose {
         return pop_bare(cx);
     }
     let height = t.u(2.5);
-    (pop(cx).nose(Nose::toward(target, t.u(7.), height, t.u(1.5), t.u(1.25))), height)
+    let (tip, blend) = if t.radius(Radius::Lg) > px(0.) { (t.u(1.5), t.u(1.25)) } else { (px(0.), px(0.)) };
+    (pop(cx).nose(Nose::toward(target, t.u(7.), height, tip, blend)), height)
 }
 
 /// What opens over the page: drawn after it, its focus rings included, with its own rings over it.
@@ -163,6 +168,11 @@ pub fn brackets(cx: &App) -> Vec<Div> {
     ]
 }
 
+/// Faint lines every `step` px over its box, which must be `relative`: the stage's grid for a panel's empty ground.
+pub fn grid(step: f32, color: Hsla) -> impl IntoElement {
+    canvas(|_, _, _| (), move |bounds, _, window, _| paint_grid(window, bounds, step, color)).absolute().size_full()
+}
+
 fn face(face: &Face) -> Div {
     filled(face).border(EDGE).border_color(face.stroke).shadow(face.shadows.clone())
 }
@@ -174,7 +184,7 @@ fn filled(face: &Face) -> Div {
 #[cfg(test)]
 mod tests {
     use gpui_kit::{Corners, NoseShape, point, size};
-    use tweak_theme::Knobs;
+    use tweak_theme::{Knobs, Surface};
 
     use super::*;
     use crate::testing::app;
@@ -242,5 +252,23 @@ mod tests {
         });
         assert!(plain.style().nose.is_none());
         assert!(px(0.) < short && short < gap, "{short:?} {gap:?}");
+    }
+
+    #[test]
+    fn a_nose_is_sharp_where_the_theme_has_no_rounding_glass_included_and_soft_otherwise() {
+        let cx = app();
+        let above = target(130., 40., 40., 30.);
+        let nose = |knobs: Knobs| {
+            cx.update(|cx| {
+                crate::testing::set_knobs(cx, knobs);
+                pop_toward(above, cx).0.style().nose.unwrap()
+            })
+        };
+        let soft = nose(Knobs { radius: 8., ..Knobs::default() });
+        assert!(soft.tip > px(0.) && soft.blend > px(0.));
+        for surface in [Surface::Flat, Surface::Glass] {
+            let sharp = nose(Knobs { radius: 0., surface, ..Knobs::default() });
+            assert_eq!((sharp.tip, sharp.blend), (px(0.), px(0.)), "{surface:?}");
+        }
     }
 }

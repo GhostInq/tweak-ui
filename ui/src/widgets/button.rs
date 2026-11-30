@@ -94,6 +94,7 @@ pub(super) mod glyph {
     pub const X: &str = "icons/close.svg";
     pub const CHEVRON_DOWN: &str = "icons/chevron-down.svg";
     pub const CHEVRON_UP: &str = "icons/chevron-up.svg";
+    pub const CHEVRON_RIGHT: &str = "icons/chevron-right.svg";
     pub const CIRCLE_CHECK: &str = "icons/circle-check.svg";
     pub const TRIANGLE_ALERT: &str = "icons/triangle-alert.svg";
     pub const CIRCLE_X: &str = "icons/circle-x.svg";
@@ -133,7 +134,7 @@ mod tests {
 
     #[test]
     fn every_glyph_a_control_draws_is_in_the_stock_assets() {
-        for path in [glyph::CHECK, glyph::MINUS, glyph::PLUS, glyph::X, glyph::CHEVRON_DOWN, glyph::CHEVRON_UP] {
+        for path in [glyph::CHECK, glyph::MINUS, glyph::PLUS, glyph::X, glyph::CHEVRON_DOWN, glyph::CHEVRON_UP, glyph::CHEVRON_RIGHT] {
             assert!(matches!(Assets.load(path), Ok(Some(_))), "{path} is not in the default assets");
         }
     }

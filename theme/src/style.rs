@@ -35,7 +35,7 @@ pub enum Text {
 }
 
 /// A text role as drawn; `size` is named at the style's body. No GPUI types: the theme crate will own it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Type {
     pub size: f32,
     pub weight: f32,
@@ -46,14 +46,14 @@ pub struct Type {
 }
 
 /// A control size's height and caption, px at the style's body.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Control {
     pub height: f32,
     pub text: f32,
 }
 
 /// A face per text role.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Types {
     pub eyebrow: Type,
     pub meta: Type,
@@ -72,7 +72,7 @@ pub struct Types {
     pub code: Type,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Character {
     /// px of the body every text step is named at.
     pub body: f32,
@@ -138,7 +138,7 @@ const HUD: Character = Character {
         meta: face(11., 500., true, true, 0.),
         tag: face(10.5, 700., true, true, 0.),
         field: face(12.5, 400., true, false, 0.),
-        hint: face(13., 400., false, false, 0.),
+        hint: face(11., 400., true, false, 0.),
         body: face(14., 400., false, false, 0.),
         name: face(14., 600., false, true, 0.),
         label: face(12.5, 700., false, true, 0.14),

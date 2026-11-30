@@ -305,6 +305,20 @@ fn enter_confirms_while_the_card_has_the_focus_and_a_control_in_it_keeps_its_own
 }
 
 #[test]
+fn refocus_puts_the_focus_back_in_the_top_card() {
+    let mut run = Run::new(Motion::None);
+    let confirmed = run.log.clone();
+    let make = dialog("ask", |_, _, _| dialog_card().title("Ask")).on_confirm(move |_, _, _| confirmed.borrow_mut().push("confirm"));
+    run.open_made(make);
+    run.cx.update_window(run.window, |_, window, cx| window.blur(cx)).unwrap();
+    run.press("enter");
+    assert!(run.take().is_empty(), "nothing has the focus");
+    run.cx.update_window(run.window, |_, window, cx| Dialogs::of(window, cx).unwrap().refocus(window, cx)).unwrap();
+    run.press("enter");
+    assert_eq!(run.take(), ["confirm"], "the card has it again");
+}
+
+#[test]
 fn a_closable_card_has_a_cross_and_a_long_body_scrolls_between_its_title_and_its_actions() {
     let mut run = Run::new(Motion::None);
     let seen = Rc::new(Cell::new(Bounds::<Pixels>::default()));
@@ -324,6 +338,46 @@ fn a_closable_card_has_a_cross_and_a_long_body_scrolls_between_its_title_and_its
     let handle = run.open_made(make);
     let height = run.cx.update_window(run.window, |_, window, _| window.viewport_size().height).unwrap();
     assert!(seen.get().bottom() <= height, "the actions stay in the window: {:?} of {height:?}", seen.get());
+    run.press("tab enter");
+    assert!(!run.cx.update(|cx| handle.is_open(cx)), "the cross is the first stop and closes it");
+}
+
+/// Where the top of a card's body lands for a body `height` high, in a window of its own.
+fn body_top(height: f32, at_top: bool) -> Pixels {
+    let mut run = Run::new(Motion::None);
+    let seen = Rc::new(Cell::new(Bounds::<Pixels>::default()));
+    let cell = seen.clone();
+    let make = dialog("tall", move |_, _, _| {
+        let cell = cell.clone();
+        dialog_card().child(div().h(px(height)).on_prepaint(move |bounds, _, _| cell.set(bounds)))
+    });
+    run.open_made(if at_top { make.at_top() } else { make });
+    seen.get().top()
+}
+
+#[test]
+fn a_card_at_the_top_starts_on_one_line_whatever_its_height_and_a_centered_one_moves() {
+    assert_eq!(body_top(100., true), body_top(300., true), "it hangs from a line");
+    assert!(body_top(100., false) > body_top(300., false), "centered, a shorter card starts lower");
+}
+
+#[test]
+fn a_headed_card_stays_in_the_window_whatever_its_body_and_its_cross_closes_it() {
+    let mut run = Run::new(Motion::None);
+    let seen = Rc::new(Cell::new(Bounds::<Pixels>::default()));
+    let cell = seen.clone();
+    let make = dialog("tabs", move |this, _, _| {
+        let cell = cell.clone();
+        dialog_card()
+            .headed()
+            .title("Tabs")
+            .close_label("Schließen")
+            .closable(this)
+            .child(div().h(px(5000.)).on_prepaint(move |bounds, _, _| cell.set(bounds)))
+    });
+    let handle = run.open_made(make);
+    let height = run.cx.update_window(run.window, |_, window, _| window.viewport_size().height).unwrap();
+    assert!(seen.get().top() < height, "the body starts in the window: {:?} of {height:?}", seen.get());
     run.press("tab enter");
     assert!(!run.cx.update(|cx| handle.is_open(cx)), "the cross is the first stop and closes it");
 }

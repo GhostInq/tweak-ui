@@ -4,7 +4,7 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    AnyElement, App, AppContext, ClickEvent, Context, Entity, FocusHandle, InteractiveElement, IntoElement, ParentElement, Render,
+    AnyElement, App, AppContext, ClickEvent, Context, Entity, FocusHandle, Hsla, InteractiveElement, IntoElement, ParentElement, Render,
     RenderOnce, SharedString, Size, Styled, WeakEntity, Window, WindowId, anchored,
     base::{AlertDialog, Dialog as Base},
     deferred, div, hsla, point, px,
@@ -37,6 +37,7 @@ pub struct Dialog {
     name: SharedString,
     alert: bool,
     persistent: bool,
+    top: bool,
     build: Build,
     closed: Option<Closed>,
     confirm: Option<Confirm>,
@@ -50,6 +51,7 @@ pub fn dialog<E: IntoElement>(
         name: name.into(),
         alert: false,
         persistent: false,
+        top: false,
         build: Rc::new(move |handle, window, cx| build(handle, window, cx).into_any_element()),
         closed: None,
         confirm: None,
@@ -66,6 +68,13 @@ impl Dialog {
     /// Neither Escape nor a press on the scrim closes it: only its own handle does, from a button in it.
     pub fn persistent(mut self) -> Self {
         self.persistent = true;
+        self
+    }
+
+    /// Hangs from a fixed line near the top instead of the middle: a card whose height changes (tabs, a list that
+    /// filters) grows downward and does not jump.
+    pub fn at_top(mut self) -> Self {
+        self.top = true;
         self
     }
 
@@ -143,6 +152,15 @@ impl Dialogs {
         self.host.read(cx).top().is_some()
     }
 
+    /// Puts the focus back in the top card, if one is open: something that came up late took it.
+    pub fn refocus(&self, window: &mut Window, cx: &mut App) {
+        let host = self.host.read(cx);
+        let focus = host.top().map(|at| host.stack[at].focus.clone());
+        if let Some(focus) = focus {
+            focus.focus(window, cx);
+        }
+    }
+
     /// How many are open, not counting those that are closing.
     #[cfg(test)]
     pub(super) fn open_count(&self, cx: &App) -> usize {
@@ -207,16 +225,40 @@ impl Host {
     }
 }
 
-/// `child` over the whole window, centered, at `priority`: it paints after the page, and after the layers under it.
-fn layer(priority: usize, window: Size<gpui_kit::Pixels>, padding: gpui_kit::Pixels, child: impl IntoElement) -> AnyElement {
+/// The line a card hung `at_top` starts at, in units, from the window's top edge.
+const TOP: f32 = 24.;
+
+/// A host laid out for its card: centered by default, from `top` down when the dialog hangs. gpui-base's host is
+/// centered too, and takes this as its style.
+fn placed<S: Styled>(host: S, top: Option<gpui_kit::Pixels>) -> S {
+    match top {
+        Some(top) => host.items_start().pt(top),
+        None => host,
+    }
+}
+
+/// `child` over the whole window, centered or from `top`, at `priority`: it paints after the page, and after the layers
+/// under it.
+fn layer(
+    priority: usize,
+    window: Size<gpui_kit::Pixels>,
+    padding: gpui_kit::Pixels,
+    top: Option<gpui_kit::Pixels>,
+    child: impl IntoElement,
+) -> AnyElement {
     let host = div().w(window.width).h(window.height).p(padding).flex().items_center().justify_center().child(child);
-    deferred(anchored().position(point(px(0.), px(0.))).child(host)).with_priority(priority).into_any_element()
+    deferred(anchored().position(point(px(0.), px(0.))).child(placed(host, top))).with_priority(priority).into_any_element()
+}
+
+/// What lies under a dialog: the page dimmed by black, as much as the mode asks. A caller's own modal takes it too.
+pub fn dim(cx: &App) -> Hsla {
+    hsla(0., 0., 0., if tokens(cx).dark { 0.55 } else { 0.35 })
 }
 
 impl Render for Host {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = tokens(cx);
-        let (level, dark, padding) = (t.motion, t.dark, t.u(6.));
+        let (level, padding, line) = (t.motion, t.u(6.), t.u(TOP));
         let viewport = window.viewport_size();
         let host = cx.entity();
         let top = self.top();
@@ -224,8 +266,7 @@ impl Render for Host {
 
         let scrim = present("dialogs-scrim", top.is_some(), window, cx);
         if scrim.should_render() {
-            let color = hsla(0., 0., 0., if dark { 0.55 } else { 0.35 });
-            layers.push(layer(SCRIM, viewport, px(0.), div().size_full().bg(color).opacity(scrim.progress)));
+            layers.push(layer(SCRIM, viewport, px(0.), None, div().size_full().bg(dim(cx)).opacity(scrim.progress)));
         }
 
         let mut above = self.stack.iter().filter(|entry| entry.open).count();
@@ -272,8 +313,9 @@ impl Render for Host {
                 .child(card);
             cards = true;
 
+            let hung = entry.dialog.top.then_some(line);
             if top != Some(at) {
-                layers.push(layer(INERT, viewport, padding, card));
+                layers.push(layer(INERT, viewport, padding, hung, card));
                 continue;
             }
             let card = match entry.dialog.confirm.clone() {
@@ -293,17 +335,18 @@ impl Render for Host {
             // The scrim is the host's; this backdrop only takes the press, for the top dialog to close on.
             let catcher = div().size_full();
             let modal = if entry.dialog.alert {
-                AlertDialog::new(cx).close_on_escape(false).backdrop(catcher).popup(card).on_close(closed).p(padding).into_any_element()
+                let alert = AlertDialog::new(cx).close_on_escape(false).backdrop(catcher).popup(card).on_close(closed).p(padding);
+                placed(alert, hung).into_any_element()
             } else {
-                Base::new(cx)
+                let base = Base::new(cx)
                     .accessibility_label(entry.dialog.name.clone())
                     .close_on_escape(false)
                     .close_on_backdrop_press(!persistent)
                     .backdrop(catcher)
                     .popup(card)
                     .on_close(closed)
-                    .p(padding)
-                    .into_any_element()
+                    .p(padding);
+                placed(base, hung).into_any_element()
             };
             // Escape is the kit's, on an ancestor of the trap too: a focus the trap puts on its own container reaches it,
             // and a menu open in the card has had it first.
@@ -317,7 +360,7 @@ impl Render for Host {
         }
         if cards {
             // Over the cards that are covered or leaving, under the top dialog: they take no hover and no press.
-            layers.push(layer(INERT, viewport, px(0.), div().size_full().occlude()));
+            layers.push(layer(INERT, viewport, px(0.), None, div().size_full().occlude()));
         }
         if !gone.is_empty() {
             // Not in a draw: a notify there would not repaint.

@@ -11,7 +11,7 @@ mod theme;
 
 pub use accent::{ACCENTS, Accent, Auto, Picked, accent_of};
 pub use color::{Oklch, Rgba};
-pub use file::{PRESETS, Patch, VERSION, base, changes, extending, parse, read, stored};
+pub use file::{PRESETS, Patch, VERSION, base, changes, defaults, edit, extending, parse, read, stored};
 pub use knobs::*;
 pub use resolve::resolve;
 pub use style::*;

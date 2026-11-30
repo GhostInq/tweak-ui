@@ -29,10 +29,10 @@ mod toast;
 
 pub use anchor::{Anchor, Anchored, Pressed, Target, anchor, target};
 pub use button::{Size, Variant, button, icon, icon_button, pressable, toggle};
-pub use clipped::{Clipped, clipped, keycap};
+pub use clipped::{Clipped, clipped, keycap, keycap_button};
 pub use collapsible::{Collapsible, collapsible};
 pub use control::{Dismiss, KEY_CONTEXT, Press, bind_keys, control, navigable, root_context};
-pub use dialog::{Dialog, DialogCard, DialogHandle, Dialogs, dialog, dialog_card};
+pub use dialog::{Dialog, DialogCard, DialogHandle, Dialogs, dialog, dialog_card, dim};
 pub use feedback::{Callout, Progress, callout, progress};
 pub use form::{
     Check, Checkbox, Field, NumberInput, RadioGroup, Slider, SliderLook, Switch, TextField, Textarea, checkbox, field, input, number_input,
@@ -42,7 +42,7 @@ pub use menu::{ContextMenu, Dropdown, Item, ListBox, LongList, MenuEvent, contex
 pub use nav::{Tabs, separator, tabs, toolbar};
 pub use popover::{Popover, PopoverHandle, popover, popover_at};
 pub use side::Side;
-pub use surface::{Edge, Row, Rows, bar, brackets, frame, overlay, panel, pop, pop_toward, rows, well};
+pub use surface::{Edge, Row, Rows, bar, brackets, frame, grid, overlay, panel, pop, pop_toward, rows, well};
 pub use text::{badge, eyebrow, figure, hint, markdown, name, styled, text, title};
 pub use tip::{Tip, TipLayer, Tipped, WithTip, tip, tipped};
 pub use toast::{Spot, Toast, ToastHandle, Toasts, note, toast};

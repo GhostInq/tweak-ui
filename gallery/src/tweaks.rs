@@ -80,6 +80,7 @@ impl Gallery {
             range("Contrast", knobs.contrast, CONTRAST, 2, |k, v| k.contrast = v, cx),
             range("Ground: the page's lightness", knobs.ground, GROUND, 3, |k, v| k.ground = v, cx),
             range("Lift: panels off the page", knobs.lift, LIFT, 2, |k, v| k.lift = v, cx),
+            range("Pop lift: menus, dialogs off the page", knobs.pop_lift, LIFT, 2, |k, v| k.pop_lift = v, cx),
             range("Tint: the accent's hue in the greys", knobs.tint, (0., 1.), 2, |k, v| k.tint = v, cx),
             group("STYLE", cx).child(pick("style", knobs.style, |k, v| k.style = v)),
             // Translucent faces are tuned to what lies behind them.
@@ -138,7 +139,7 @@ impl Gallery {
             at,
             move |event, _, cx| {
                 if let MenuEvent::Pick(at) = event {
-                    tweak(cx, |knobs| knobs.stage = Stage::ALL[at]);
+                    tweak(cx, |knobs| knobs.set_stage(Stage::ALL[at]));
                 }
                 this.update(cx, |gallery, cx| {
                     gallery.stage_menu = matches!(event, MenuEvent::Open(true));

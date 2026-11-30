@@ -6,7 +6,7 @@ use gpui_kit::{BackdropFilter, BoxShadow, Font, FontFallbacks, Hsla, Pixels, Sha
 use tweak_theme::{self as theme, Character, Metrics, Motion, Palette, Radius, Rgba, SYSTEM_FONT, Shadow, StageLook, Theme, Type};
 
 /// A surface as drawn: `panel`, `pop` and `bar` only apply it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Face {
     pub fill: Hsla,
     pub stroke: Hsla,
@@ -14,13 +14,14 @@ pub struct Face {
     pub backdrop: Option<BackdropFilter>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Material {
     pub panel: Face,
     pub pop: Face,
     pub bar: Face,
 }
 
+#[derive(PartialEq)]
 pub struct Tokens {
     pub dark: bool,
     pub character: Character,

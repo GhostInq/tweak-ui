@@ -1,4 +1,4 @@
-use gpui_kit::{AnyView, App, AppContext, Context, Entity, IntoElement, Render, Window, prelude::*, px};
+use gpui_kit::{AnyView, App, AppContext, Context, Entity, IntoElement, Render, Window, component::v_flex, prelude::*, px};
 use tweak_ui::{
     Role,
     widgets::{Dialog, Dialogs, Dropdown, MenuEvent, Press, Size, Variant, button, dialog, dialog_card, hint},
@@ -33,6 +33,7 @@ fn form(pick: Entity<Pick>) -> Dialog {
                 match event {
                     MenuEvent::Pick(at) => (pick.current, pick.open) = (at, false),
                     MenuEvent::Open(open) => pick.open = open,
+                    MenuEvent::PickIn(..) => {}
                 }
                 cx.notify();
             })
@@ -100,6 +101,15 @@ fn long() -> Dialog {
     .on_confirm(|this, w, cx| this.close(w, cx))
 }
 
+/// A headed card that hangs from the top: its body is flush, and pads itself.
+fn hung() -> Dialog {
+    dialog("Settings", |this, _, cx| {
+        let lines = (1..=12).map(|at| hint(format!("Row {at} of a body that may change height."), cx));
+        dialog_card().headed().title("Settings").close_label("Close").closable(this).child(v_flex().p(px(16.)).children(lines))
+    })
+    .at_top()
+}
+
 /// A dialog that opens another over itself: `depth` is how many there are already.
 fn stacked(depth: usize) -> Dialog {
     dialog(format!("Dialog {depth}"), move |this, _, cx| {
@@ -161,6 +171,16 @@ impl Render for Demo {
                         ),
                     )
                     .child(hint("The body scrolls between the title and the actions; the cross closes; Enter confirms while the card has the focus.", cx)),
+            )
+            .child(
+                section("HEADED, AT THE TOP", cx)
+                    .child(
+                        row(cx).child(
+                            button("hung", "Open settings", Variant::Outline, Role::Neutral, Size::Md, cx)
+                                .on_press(|_, w, cx| open(hung(), w, cx)),
+                        ),
+                    )
+                    .child(hint("The title sits in a bar over a rule; it hangs from a line near the top, so a body that changes height does not jump.", cx)),
             )
             .child(
                 section("MENU IN A DIALOG", cx)

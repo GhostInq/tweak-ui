@@ -13,10 +13,12 @@ The kit's plan, and what is done of it.
 Done:
 
 - Theme: `theme/` is `tweak-theme`, no GPUI: knobs in OKLCH, source overrides, the file as a patch over a preset
-  (`version`, `extends`, migration, a bad key skipped), presets `web` and `hud`, resolution to plain data. The
-  kit maps it to GPUI once per change. The kit's `look` is the look's one owner: the app's file as a patch, a run's
-  keys over it (the gallery's `TWEAK_KNOBS`), never saved, and the stage's suggested accent; the app reads and writes the
-  file (`look::open` takes its text and a `save`). The tweaks UI is the app's own, on `look::tweak`.
+  (`version`, `extends`, migration, a bad key skipped), presets `web` and `hud` parsed once, single-edit validation
+  (`edit`), resolution to plain data. The kit maps it to GPUI once per change, skipping `gpui-component` updates and
+  stage rebuilds when their projected fields stay equal. The kit's `look` is the look's one owner: the app's
+  non-persistent defaults (`look::set_defaults`), the app's file as a patch, a run's keys over it (the gallery's
+  `TWEAK_KNOBS`), never saved, and the stage's suggested accent; the app reads and writes the file (`look::open` takes
+  its text and a `save`). The tweaks UI is the app's own, on `look::tweak`.
 - Surfaces: bars, panels and pops by one recipe; washes over them; `flat`, `subtle`, `glass` with `veil`, `frost`,
   `lens`, and a pop's own veil and frost.
 - Style: `soft` and `hud` characters, text roles, control heights; the gallery and an app's main window (Impulse's,
@@ -52,8 +54,14 @@ Three layers, each partial, each over the one before:
 
 A missing key is the layer below; a bad or unknown value is skipped with a log, never the whole file. What is saved
 is the patch the user wrote, never the resolved result: a value left out keeps following its preset, and a change
-writes only the knobs it changed. The file carries a `version`; an older one is migrated on load, a newer one read as
-far as it is understood. No file, or a broken one, is the base preset.
+writes only the knobs it changed against the knobs on screen (defaults included). The file carries a `version`; an older
+one is migrated on load, a newer one read as far as it is understood. No file, or a broken one, is the base preset.
+
+When resolved in `look`, four layers stack in order: built-in preset (`extends`), optional app defaults
+(`look::set_defaults`), the saved file, and the run's `session`. Defaults sit above the preset and below file and
+session: `extends` and `version` in a defaults patch are ignored (the file names the preset), `overrides` merge key by
+key as in any layer, and defaults are never written by `look::json` or `save` and survive `pick`, `paste`, and file
+replacement. Setting an equal defaults patch publishes nothing; a different one republishes once.
 
 ### Knobs
 
@@ -61,7 +69,7 @@ far as it is understood. No file, or a broken one, is the base preset.
 | --- | --- | --- |
 | `accent` | `"#RRGGBB"`, OKLCH `l`, `c`, `h`, or `auto`: from the stage's media; later an app's art | done |
 | `mode` | `dark`, `light`, `system` | done, no `system` |
-| `contrast` | how strongly text, strokes and washes stand off the page: 1 the web's, 0.8 `hud`'s, more for readability | done |
+| `contrast` | how strongly text, strokes and washes stand off the page: 1 the web's, 0.9 `hud`'s, more for readability | done |
 | `ground` | the page's lightness within its mode (OLED black to dim); every layer is a step off it | done |
 | `lift` | how far panels stand off the page: 1 the web's cards, 0.25 `hud`'s hairline panels | done |
 | `tint` | 0 to 1: how much of the accent's hue the greys take | done |
@@ -70,8 +78,9 @@ far as it is understood. No file, or a broken one, is the base preset.
 | `frost` | px of blur behind a translucent face | done |
 | `lens` | px glass bends at its edge | done |
 | `pop_veil`, `pop_frost` | the same for what opens over the page: menus, popovers, dialogs | done |
+| `pop_lift` | `lift` of what opens over the page: 1 the web's step, 0.4 `hud`'s | new |
 | `stage` | `plain`, `clean`, `noisy`, `grid`, `image`, `video`; `animated` for blobs that drift | done, no `animated` |
-| `media`, `blur`, `dim`, `fps` | an image or video stage's file, px of blur (an image's), the page's color over it, frames a second at most (a video's) | done |
+| `media`, `blur`, `dim`, `fps` | an image or video stage's file, px of blur (an image's), the page's color over it, frames a second at most (a video's); one file for both stages, kept across the others, dropped by `set_stage` between `image` and `video` | done |
 | `density` | `compact`, `comfortable`, `spacious`: paddings and gaps | done |
 | `scale` | the whole UI's zoom, controls included | new |
 | `radius` | px of the largest step | done |
@@ -137,10 +146,19 @@ sends commands back, nothing else.
    A select is `Dropdown` over a face the caller makes of the current label: it owns the trigger's role, name, value
    and availability. A collection's item takes `on_activate`: the same callback, its collection keeping the stops;
    `ListBox` is that collection for rows in the caller's box, headings between them as plain children; `.menu()` makes
-   it a menu of commands. A `Dropdown`'s list lines up with its trigger's start or end (`.align`). `context_menu(name,
+   it a menu of commands. A `Dropdown`'s list lines up with its trigger's start or end (`.align`), opens scrolled to
+   its current option and has a scrollbar; an editable one keeps the focus in its field while the list opens (as the
+   user types) until Down or Up moves into the list. `.branch(at, items, current)` makes option `at` open a list of
+   its own beside it (a chevron on the row; the pointer over it, or Right, opens it; Left or Escape closes it, another
+   row under the pointer or an arrow takes it away): a pick in it is `MenuEvent::PickIn(at, item)`, and a press in it is
+   no press outside the menu. `context_menu(name,
    area, items, on_pick)` opens a menu of `Item`s (`danger`, `disabled`, a `rule` above) at a right press on `area`: a
    `PopoverState` placed at the point (flipped and shifted), the first command focused, a backdrop over the area for
-   a press beside it, which closes it and goes no further; Escape and Tab close it, a pick closes it first.
+   a press beside it, which closes it and goes no further; Escape and Tab close it, a pick closes it first. `.open(open,
+   on_open)` lets the caller keep whether it is open, as a `Dropdown`'s does (`on_open(true)` at the press, `(false)` at
+   each close the menu makes): a page that closes it itself, or answers Escape before it. A disabled `Dropdown` is
+   dimmed like any unavailable control. `keycap_button(id, text, name, cx)` is a `keycap` that presses (a button, a ring,
+   a pointer and a stronger border under it); `grid(step, color)` fills a `relative` box with the stage's grid.
    `tabs(..)` is a strip along the top, or a rail down the side (`.vertical()`, its mark at the left), a tab ending
    with a badge whose text assistive tech reads as the tab's description.
 3. Components: `#[derive(IntoElement)]` structs with `RenderOnce` once a control keeps state between frames under its
@@ -414,7 +432,8 @@ face cannot: the border, the blur's edge and the shadow keep the old outline, an
 border, the backdrop (blur, bend, rim) and the shadow's clip take one outline from one SDF, so the nose goes in it.
 
 - Shape: a wedge with a rounded tip melted into the box by a smooth minimum, soft as Apple's, not a triangle. Sizes are
-  density units (the height 2.5, the width 7, the tip 1.5, the bend 1.25).
+  density units (the height 2.5, the width 7, the tip 1.5, the bend 1.25). A theme with no rounding (radius 0, as `hud`)
+  gets a sharp wedge (tip and bend 0), as square as the rest; glass too: its bevel runs into the wedge with no seam.
 - `pop_toward(target, cx)` is a `pop` with the nose and the gap to leave: the side that faces the target, its axis on the middle of what the
   target shares with that edge, clamped inside the corners; none where the target is beside no side, such as a lost
   tour tip. The nose lies outside the layout box: a consumer leaves that gap between the pop and its target.
@@ -500,12 +519,17 @@ callbacks, a focus trap and its role, one per window as far as input goes.
   press, and the top dialog's backdrop, over it, takes the press for the dialog to close on.
 - Look: the card is a `pop` (the material of menus) with a title, a description, a body and actions at the end; its
   width is its own up to a maximum and the window less a margin. An alert has the role `AlertDialog` and no press on the
-  scrim closes it.
-- Done: `Dialogs` (`open`, `any_open`, `DialogHandle::close` and `is_open`, `Dialogs::of`), `dialog(name, build)` with
-  `.alert()`, `.persistent()` (neither Escape nor the scrim closes it: what must be answered) and `.on_close`,
-  `dialog_card()` (title, description, body, actions), the story Overlay / Dialog; tests: Tab stays in the top card,
-  Escape and the scrim reach the top only, a press in the card is not the scrim's, a closing card is drawn until its exit
-  ends, none snaps.
+  scrim closes it. `.headed()` is the other look: the title in a bar over a rule and the body flush under it, which
+  pads and scrolls itself (tabs, lists); it has no description or actions. `.close_label` names the cross in the app's
+  language. `Dialog::at_top()` hangs the card from a line 24 units down instead of centering it (a card that changes
+  height, like tabs, then grows downward and does not jump); the covered cards under it keep the same line.
+- Done: `Dialogs` (`open`, `any_open`, `refocus`, `DialogHandle::close` and `is_open`, `Dialogs::of`), `dialog(name,
+  build)` with `.alert()`, `.persistent()` (neither Escape nor the scrim closes it: what must be answered) and
+  `.on_close` (deferred, after any close), `dialog_card()` (title, description, body, actions, `.headed()`), the story
+  Overlay / Dialog; tests: Tab stays in the top card, Escape and the scrim reach the top only, a press in the card is
+  not the scrim's, a closing card is drawn until its exit ends, none snaps, a headed card stays in the window.
+- What a card draws survives its close: the host draws a closing card until its exit ends, calling `build` each frame,
+  so an owner keeps the state `build` reads until its next open.
 - Stacking: a `deferred` draw's priority is its place among the draws nested in the same layer (a fork change; a
   stacking context, as the web's): a `Dropdown` (1) in a dialog (10) is over the dialog and under the next layer, a
   page's is under the tour. The order is page, kit overlays (1), dialogs (10 up), gpui-base's popups (100), the tour
@@ -612,8 +636,6 @@ Deferred on purpose: none changes how a control is written.
   - The Metal path intermediate texture (16 MB) made only when a path is drawn.
   - `Style` computed once per element and frame, not per phase (about 3% of a frame).
   - Shadows as `Arc<[BoxShadow]>` (GPUI fork, Next).
-- A select's list past its 300 px, opened by the pointer, does not scroll to its current option; the keyboard's
-  focus does.
 - Text fields (`input`, `text_field`, `textarea`, `number_input`) show a caret and no focus mark on their frame.
 - A `text_field`'s side cells follow a height, minimum or maximum in px or rems; under another (`h_full`) they keep the
   style's medium one: layout cannot make a box as wide as it is tall and still grow with what it holds.

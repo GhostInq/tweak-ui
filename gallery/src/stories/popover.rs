@@ -54,6 +54,7 @@ fn form(pick: Entity<Pick>, cx: &App) -> Popover {
                 match event {
                     MenuEvent::Pick(at) => (pick.current, pick.open) = (at, false),
                     MenuEvent::Open(open) => pick.open = open,
+                    MenuEvent::PickIn(..) => {}
                 }
                 cx.notify();
             })

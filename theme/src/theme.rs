@@ -6,7 +6,7 @@ use std::sync::Arc;
 use crate::{color::Rgba, knobs::Motion, style::Character};
 
 /// A color role of a control: its fill, the fill on hover, the text on the fill, the text on the page, a wash, an outline.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tone<C = Rgba> {
     pub base: C,
     pub hover: C,
@@ -43,7 +43,7 @@ pub enum Role {
 
 /// Every fill is a face (`Material`, by `surface`) or one of these washes over whatever is beneath, so it reads the same
 /// on any face; only a control's own mark (a solid fill, a thumb, a tick) is opaque.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette<C = Rgba> {
     pub accent: Tone<C>,
     pub neutral: Tone<C>,
@@ -131,7 +131,7 @@ pub struct Backdrop {
 }
 
 /// A surface as drawn, resolved once.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Face {
     pub fill: Rgba,
     pub stroke: Rgba,
@@ -139,7 +139,7 @@ pub struct Face {
     pub backdrop: Option<Backdrop>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Material {
     pub panel: Face,
     pub pop: Face,
@@ -149,14 +149,14 @@ pub struct Material {
 }
 
 /// A soft ellipse of color on the stage; positions and radii are fractions of the window.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Blob<C = Rgba> {
     pub at: (f32, f32),
     pub radii: (f32, f32),
     pub color: C,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pattern<C = Rgba> {
     Dots { step: f32, color: C },
     Grid { step: f32, color: C },
@@ -174,7 +174,7 @@ pub struct Media<C = Rgba> {
     pub dim: C,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct StageLook<C = Rgba> {
     pub base: C,
     pub pattern: Option<Pattern<C>>,
@@ -246,7 +246,7 @@ impl Metrics {
 }
 
 /// Everything a renderer needs; made once per change.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Theme {
     pub dark: bool,
     pub character: Character,

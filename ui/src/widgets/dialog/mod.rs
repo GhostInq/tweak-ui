@@ -7,4 +7,4 @@ mod host;
 mod tests;
 
 pub use card::{DialogCard, dialog_card};
-pub use host::{Dialog, DialogHandle, Dialogs, dialog};
+pub use host::{Dialog, DialogHandle, Dialogs, dialog, dim};

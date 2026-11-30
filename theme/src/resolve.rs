@@ -90,7 +90,8 @@ pub fn resolve(knobs: &Knobs, overrides: &Overrides, picked: Option<&Picked>) ->
     let resting = if dark { vec![] } else { vec![contact, shadow(0., 6., 16., -6., 0.08)] };
     // A translucent face is its tone (`lift`) over the frosted stage, as much as `veil` asks; glass also bends its edge,
     // whose glint is the outline. A pop has its own veil and frost.
-    let (tone, pop_tone) = (step(lift * rise), step(rise));
+    let pop_lift = knobs.pop_lift.clamp(LIFT.0, LIFT.1);
+    let (tone, pop_tone) = (step(lift * rise), step(pop_lift * rise));
     let (veil, pop_veil) = (knobs.veil.clamp(VEIL.0, VEIL.1), knobs.pop_veil.clamp(VEIL.0, VEIL.1));
     let behind = |frost: f32| {
         let blur = frost.clamp(FROST.0, FROST.1);
@@ -181,10 +182,7 @@ fn stage(knobs: &Knobs, accent: Oklch, text_1: Oklch, base: Oklch, dark: bool, c
             Some(dots),
             vec![blob((0.2, 0.1), (0.6, 0.5), 0.28), blob((0.85, 0.8), (0.55, 0.45), 0.22), blob((0.6, 0.5), (0.4, 0.4), 0.12)],
         ),
-        Stage::Grid => (
-            Some(Pattern::Grid { step: 32., color: wash(text_1, if dark { 0.05 } else { 0.06 }, contrast) }),
-            vec![blob((0.5, 0.), (0.8, 0.6), 0.08)],
-        ),
+        Stage::Grid => (Some(Pattern::Grid { step: 32., color: wash(text_1, if dark { 0.05 } else { 0.06 }, contrast) }), vec![]),
     };
     let media = knobs.stage_media().map(|path| Media {
         path: path.clone(),
