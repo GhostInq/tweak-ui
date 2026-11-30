@@ -16,8 +16,8 @@ use crate::{
 };
 
 /// `content` in `role`, cut where its box is too narrow (`min_w_0`, a width or a flex item that shrinks): the whole of it
-/// is the tip of the part that shows, while it is cut, and there is none while it fits. `id` is its own among its
-/// siblings, as the tip's key.
+/// is the tip of the part that shows, while it is cut, and there is none while it fits. `id` is the tip's key: its own under
+/// its nearest ancestor with an id (another with it there takes its tip), not only among its siblings.
 #[derive(IntoElement)]
 pub struct Clipped {
     role: Text,

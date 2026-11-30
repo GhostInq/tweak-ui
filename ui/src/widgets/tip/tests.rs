@@ -38,6 +38,25 @@ impl Render for Scene {
             .child(checkbox("c", "C", Check::Off, cx).tip(tip("C")))
             .child(div().w(px(self.narrow_width)).h(px(30.)).child(clipped("narrow", Text::Body, LONG)))
             .child(div().w(px(600.)).h(px(30.)).child(clipped("wide", Text::Body, LONG)))
+            // A settings row: the text shrinks in a column beside a control that keeps its width.
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .w(px(200.))
+                    .h(px(30.))
+                    .child(div().flex().flex_col().flex_1().min_w_0().child(clipped("row", Text::Hint, LONG)))
+                    .child(div().flex_none().w(px(100.)).h(px(20.))),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .w(px(200.))
+                    .h(px(30.))
+                    .child(div().flex().flex_col().flex_1().min_w_0().child(clipped("row-2", Text::Hint, "Another text too long for it")))
+                    .child(div().flex_none().w(px(100.)).h(px(20.))),
+            )
             // A slider of each look, in a column of its own at the right.
             .child(div().absolute().top(px(0.)).left(px(300.)).flex().flex_col().children(
                 [("rail", SliderLook::Rail, Some(5)), ("ticks", SliderLook::Ticks, Some(5)), ("bar", SliderLook::Bar, None)].map(
@@ -194,6 +213,17 @@ fn a_kit_control_takes_a_tip_as_any_element_does() {
     run.at(5., 90.);
     run.wait(500);
     assert!(run.shown().contains(&"C".into()));
+}
+
+#[test]
+fn a_text_cut_by_a_shrinking_row_has_a_tip() {
+    let mut run = Run::new();
+    run.at(10., 170.);
+    run.wait(500);
+    assert!(run.shown().contains(&LONG.into()));
+    run.at(10., 200.);
+    run.wait(500);
+    assert!(run.shown().contains(&"Another text too long for it".into()));
 }
 
 #[test]
