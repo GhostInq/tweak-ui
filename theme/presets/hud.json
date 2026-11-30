@@ -2,7 +2,7 @@
   "accent": "#C6FF3D",
   "mode": "dark",
   "contrast": 0.9,
-  "ground": -0.007,
+  "ground": -0.025,
   "lift": 0.25,
   "pop_lift": 0.4,
   "tint": 0.08,

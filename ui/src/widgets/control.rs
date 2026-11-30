@@ -169,6 +169,12 @@ pub trait Press: StatefulInteractiveElement + Sized {
         if disabled { self.unavailable() } else { self.on_press(handler) }
     }
 
+    /// A pointer's press leaves the focus where it is; Tab still stops here. An action beside a field the user goes on
+    /// typing in, or over a view that keeps the keys, or one that removes itself.
+    fn keeps_focus(self) -> Self {
+        self.on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+    }
+
     /// Takes no press and no click's focus, does not light on hover, is dimmed and read as disabled. A collection's
     /// item, which `on_activate` otherwise answers, is made so by this.
     fn unavailable(self) -> Self

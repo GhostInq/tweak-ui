@@ -317,6 +317,43 @@ fn an_unavailable_button_takes_no_press_and_no_tab_stop() {
     assert_eq!(*log.borrow(), ["second"], "and a click on it does nothing");
 }
 
+/// A button that leaves the focus where it was.
+struct Beside {
+    root: FocusHandle,
+    log: Rc<RefCell<Vec<&'static str>>>,
+}
+
+impl Render for Beside {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let log = self.log.clone();
+        navigable(div().size_full()).track_focus(&self.root).child(
+            button("go", "Go", Variant::Outline, Role::Neutral, Size::Md, cx)
+                .on_press(move |_, _, _| log.borrow_mut().push("go"))
+                .keeps_focus(),
+        )
+    }
+}
+
+#[test]
+fn a_button_that_keeps_the_focus_presses_and_leaves_it_where_it_was() {
+    let mut cx = app();
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let root = Rc::new(RefCell::new(None));
+    let window = window_of(&mut cx, {
+        let (log, root) = (log.clone(), root.clone());
+        move |handle| {
+            *root.borrow_mut() = Some(handle.clone());
+            Beside { root: handle, log }
+        }
+    });
+    click(&mut cx, window, 5., 5.);
+    assert_eq!(*log.borrow(), ["go"]);
+    let root = root.borrow().clone().unwrap();
+    assert!(cx.update_window(window, |_, window, _| root.is_focused(window)).unwrap(), "the focus stays where it was");
+    press(&mut cx, window, "tab enter");
+    assert_eq!(*log.borrow(), ["go", "go"], "Tab still stops on it");
+}
+
 /// An editable select: a text field and a chevron in its trigger.
 struct Folder {
     root: FocusHandle,

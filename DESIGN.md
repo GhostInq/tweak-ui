@@ -140,7 +140,9 @@ sends commands back, nothing else.
 2. Controls: a function that returns a `Stateful<Div>` made a control by `control`: an accessible role and name,
    and a focus ring shown only on keyboard focus (outside the box; inside for a collection's item, edge to edge with
    its neighbors). The caller's `on_press` makes it a tab stop and its one callback, which a click, Enter, Space and
-   assistive tech all reach, so a look-only sample or an unavailable control never takes focus. Names are required.
+   assistive tech all reach, so a look-only sample or an unavailable control never takes focus; `.keeps_focus()`
+   leaves the focus where it is on a pointer's press (an action beside a field, or one that removes itself), its tab
+   stop kept. Names are required.
    Every control is an element: its caller's style, handlers, focus and `.tip(..)` work on it as on a `Div` (a builder
    holds its `root` and `element!` forwards to it; `element_tests` lists them), so none is wrapped to get one.
    A select is `Dropdown` over a face the caller makes of the current label: it owns the trigger's role, name, value
