@@ -1602,7 +1602,8 @@ fn file_open_dialog(
     let folder_dialog: IFileOpenDialog =
         unsafe { CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL)? };
 
-    let mut dialog_options = FOS_FILEMUSTEXIST;
+    // Fork: the caller wants a path, not an open file: a protected file that refuses reading is still pickable.
+    let mut dialog_options = FOS_FILEMUSTEXIST | FOS_NOVALIDATE;
     if options.multiple {
         dialog_options |= FOS_ALLOWMULTISELECT;
     }
