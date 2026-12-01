@@ -102,6 +102,16 @@ impl Tours {
         self.later(cx, move |tours, window, cx| tours.begin(tour, window, cx));
     }
 
+    /// A tour is under way: the app's own shortcuts would open what the tour covers.
+    pub fn is_running(&self) -> bool {
+        self.run.is_some()
+    }
+
+    /// Ends the tour under way as its End tour does: the app took the user where it cannot follow.
+    pub fn exit(&mut self, cx: &mut Context<Self>) {
+        self.later(cx, |tours, window, cx| tours.end(TourEvent::Exited, window, cx));
+    }
+
     /// The app reports `signal`: a step waiting for it is done.
     pub fn signal(&mut self, signal: Signal, cx: &mut Context<Self>) {
         self.later(cx, move |tours, window, cx| {

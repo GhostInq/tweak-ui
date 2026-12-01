@@ -198,6 +198,18 @@ fn a_tour_blocks_all_but_its_target_and_moves_on_as_the_user_does() {
 }
 
 #[test]
+fn the_app_ends_a_tour_as_its_end_tour_does() {
+    let mut run = Run::new(Rc::default(), Rc::default());
+    run.update(|tours, cx| tours.start(&TOUR, cx));
+    assert!(run.cx.read(|cx| run.tours.read(cx).is_running()));
+    run.update(|tours, cx| tours.exit(cx));
+    assert_eq!(*run.events.borrow(), [TourEvent::Exited("t")]);
+    assert!(!run.cx.read(|cx| run.tours.read(cx).is_running()));
+    run.click(20.);
+    assert_eq!(run.presses.get(), [1, 0], "the window is no longer blocked");
+}
+
+#[test]
 fn a_target_that_never_shows_offers_a_way_on() {
     let mut run = Run::new(Rc::default(), Rc::default());
     run.update(|tours, cx| tours.start(&LOST, cx));

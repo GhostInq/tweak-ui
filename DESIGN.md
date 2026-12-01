@@ -327,7 +327,8 @@ pub static STAGE_IMAGE: Tour = Tour {
   wider `pad` moves the tip out with the hole.
 - Names: `Anchor` (with an optional item key: a row, an option), `Signal`, `Fact`, `Route` are kit newtypes; the app
   declares consts, so a typo does not compile, and a tour stays data (plugins, updates without a release, later).
-- Kit: anchors, the data, the runner (dim, hole, tip, input and focus), `signal`, events `Finished`, `Exited`. App: the
+- Kit: anchors, the data, the runner (dim, hole, tip, input and focus), `signal`, `exit` (the app took the user where
+  the tour cannot follow), `is_running` (the app's shortcuts stay shut), events `Finished`, `Exited`. App: the
   consts, one bridge (`Guide`: `holds(fact)`, `go(route)`, the texts of steps and of the runner's buttons), signals
   sent where the user's action lands (a chosen file, the same one too), the catalog, the help screen, finished tours stored. Texts by convention:
   `tour-{id}-title`, `tour-{id}-{step}`, `tour-{id}-keywords`; a test checks every step has an English text.
