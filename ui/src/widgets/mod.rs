@@ -11,6 +11,7 @@ mod element_tests;
 mod feedback;
 mod form;
 mod forward;
+mod grip;
 mod hosts;
 #[cfg(test)]
 mod key_tests;
@@ -47,6 +48,7 @@ pub use form::{
     Check, Checkbox, Field, NumberInput, RadioGroup, RadioLook, Slider, SliderLook, Switch, TextField, Textarea, checkbox, field, input,
     number_input, radio_group, segmented, swatch, switch, text_field, textarea,
 };
+pub use grip::{Span, grip};
 pub use menu::{ContextMenu, Dropdown, Item, ListBox, LongList, MenuEvent, context_menu, drives, list_option, list_row, long_list, select};
 pub use nav::{Tabs, separator, tabs, toolbar};
 pub use popover::{Popover, PopoverHandle, popover, popover_at};

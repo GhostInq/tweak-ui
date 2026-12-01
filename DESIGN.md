@@ -249,7 +249,11 @@ its name and focus). Nav: `tabs` (the strip; the caller draws the panel by the c
 Right walk its controls, wrapping, with Tab walking them too; `separator` between groups). Feedback: `progress`
 (a value, `.parts(..)` of a whole, or `.indeterminate()`) and `callout` (a tone, a title and a text; it can fold). Flat: `toggle` (a button on or off), `collapsible`
 (a header over a body, folded by the caller's `open`: a header that is a button with a chevron, or a plain one, with
-`.trailing(..)` controls beside it that a press on never folds; the callout is built on it), `toast` and `note` (a title, a description or both: one alone in the middle in up to two lines, both stacked a line
+`.trailing(..)` controls beside it that a press on never folds; the callout is built on it), `grip` (a side panel's
+trailing edge, dragged to size it: gpui-base's `resize_handle` owns the band, its cursor and the drag, the kit draws an
+accent line by its state and resolves the size by `Span`: free from `min` to `max`, and stops under it, a rail or 0,
+each taken only once the pointer reaches it; a hidden panel's edge waits at the start, lit when the pointer finds it;
+a grip follows only the drag its own band holds), `toast` and `note` (a title, a description or both: one alone in the middle in up to two lines, both stacked a line
 each; every toast the same height, text cut with an ellipsis; a tone is its icon's color, a stock icon for each but neutral
 and accent, `.icon(..)` in its place; a large close at the end, `.action(..)`, `.sticky()`; pushed to the window's `Toasts`, which mounts at the root as `Dialogs` does and stands at a `Spot`, the bottom right unless `place` says: a corner or the middle of the top or bottom edge), `tip` (a tooltip, see Tooltips). A select's list is as
 wide as its trigger, left-aligned under it, unless `.width` says; the trigger's width is the last frame's, and a change

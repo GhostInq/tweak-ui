@@ -5,6 +5,7 @@ mod collapsible;
 mod dialog;
 mod feedback;
 mod form;
+mod grip;
 mod menu;
 mod nav;
 mod popover;
@@ -42,6 +43,7 @@ const fn story(group: &'static str, name: &'static str, make: fn(&mut Window, &m
 pub static STORIES: &[Story] = &[
     story("Text", "Roles", text::make),
     story("Surface", "Surfaces", surface::make),
+    story("Surface", "Grip", grip::make),
     story("Button", "Button", button::make),
     story("Form", "Checkbox", form::checkbox::make),
     story("Form", "Radio group", form::radio::make),
