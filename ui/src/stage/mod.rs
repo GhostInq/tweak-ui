@@ -36,6 +36,8 @@ pub struct Stage {
     drawn: Drawn,
     /// The file `drawn` shows, and whether as a video.
     source: Option<Source>,
+    /// A new file is being opened: until its `Picked`, the stage shows the ground or the file before.
+    opening: bool,
     _load: Option<Task<()>>,
     _pace: Option<Task<()>>,
     _watch: [Subscription; 3],
@@ -58,10 +60,23 @@ impl Stage {
             cx.observe_window_visibility(window, |stage, _, window, cx| stage.pace(window, cx)),
             cx.observe_window_bounds(window, |stage, window, cx| stage.refit(window, cx)),
         ];
-        let mut stage =
-            Self { media: None, cap: Cap::new(15), drawn: Drawn::Nothing, source: None, _load: None, _pace: None, _watch: watch };
+        let mut stage = Self {
+            media: None,
+            cap: Cap::new(15),
+            drawn: Drawn::Nothing,
+            source: None,
+            opening: false,
+            _load: None,
+            _pace: None,
+            _watch: watch,
+        };
         stage.sync(window, cx);
         stage
+    }
+
+    /// A new file is being opened; its `Picked` comes once it shows, or cannot.
+    pub fn opening(&self) -> bool {
+        self.opening
     }
 
     /// Follows the theme: a new file is opened, a new blur made again, a new dim only drawn.
@@ -86,6 +101,7 @@ impl Stage {
             Some(media) => self.load(media, window, cx),
             None => {
                 self._load = None;
+                self.opening = false;
                 self.show(Drawn::Nothing, None, window, cx);
             }
         }
@@ -96,6 +112,7 @@ impl Stage {
     fn load(&mut self, media: Media<Hsla>, window: &mut Window, cx: &mut Context<Self>) {
         let source = source(&media);
         let fresh = self.source.as_ref() != Some(&source);
+        self.opening = fresh;
         let (scale, area) = (window.scale_factor(), area(window));
         // Read here: the window's GPU, which a decoder needs, is the UI thread's.
         let device = video::device(window);
@@ -125,6 +142,7 @@ impl Stage {
                         stage.show(drawn, shown.then_some(source), window, cx);
                     }
                     if fresh {
+                        stage.opening = false;
                         cx.emit(Picked { media: media.path, accent: accent.flatten() });
                     }
                 })

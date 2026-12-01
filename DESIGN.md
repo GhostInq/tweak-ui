@@ -265,7 +265,8 @@ range and mask the state's.
   quads in one layer, ordered at once.
 - The stage is a view of its own (`Stage`), following the theme. A new file is read off the UI thread and the old
   one stays until it is; a new blur or a window grown past the texture waits 120 ms to settle, then reads the file
-  again: the decoded file is not kept (memory over CPU).
+  again: the decoded file is not kept (memory over CPU). `opening` says a new file is on its way, until its `Picked`:
+  an app may hold its window back until then, as the bare ground shows meanwhile.
 - `image`: scaled to cover the window at a texel of a quarter of the blur, blurred once into one texture under a
   dim of the page color, never a live backdrop; transparency shows black.
 - `accent: auto`: a 64 px thumbnail (a video's first frame), OKLCH hues binned and weighted by chroma, the peak with
