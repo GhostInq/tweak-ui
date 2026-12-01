@@ -145,7 +145,7 @@ sends commands back, nothing else.
    stop kept. Names are required.
    Every control is an element: its caller's style, handlers, focus and `.tip(..)` work on it as on a `Div` (a builder
    holds its `root` and `element!` forwards to it; `element_tests` lists them), so none is wrapped to get one.
-   A select is `Dropdown` over a face the caller makes of the current label: it owns the trigger's role, name, value
+   A select is `Dropdown` over a face of the current label (`select`, or the caller's own): it owns the trigger's role, name, value
    and availability. A collection's item takes `on_activate`: the same callback, its collection keeping the stops;
    `ListBox` is that collection for rows in the caller's box, headings between them as plain children; `.menu()` makes
    it a menu of commands. A `Dropdown`'s list lines up with its trigger's start or end (`.align`), opens scrolled to
@@ -210,7 +210,7 @@ visible. Glyphs are the app's assets: a kit widget takes an svg path or a made `
 
 A control composes like an element, since an app lays it out and decorates it: a function returns a `Div` or a
 `Stateful<Div>`, a builder (`Slider`, `Tabs`, `Callout`, `Field`, `Progress`, `Collapsible`, `Rows`, `NumberInput`,
-`TextField`, `Textarea`, `RadioGroup`, `Segmented`, `Dropdown`, `Popover`, `ContextMenu`, `ListBox`, `LongList`) takes
+`TextField`, `Textarea`, `RadioGroup`, `Dropdown`, `Popover`, `ContextMenu`, `ListBox`, `LongList`) takes
 `Styled` (`.w(..)`, `.mt(..)`, `.opacity(..)`) and handlers on its root, and `Checkbox` and `Switch`, whose root is
 gpui-base's primitive, take hover, focus and tab stops from the element at render. Roles and names are set when a
 control is made; a caller's handle, tab stops and hover are read back at render (`Focus::of`), so they win, through
@@ -220,7 +220,9 @@ editor's own; `rows()` takes any styled element (`Row::any` the rest); `anchor` 
 Where a control can be drawn in more than one way, the way is a `Look` enum on its builder, chosen at the call and drawn apart from the
 behavior, which is the same for all (`widgets/form/slider/`: `look.rs` draws and says which value a point is, `mod.rs` presses, drags and
 steps). The style gives the default only where it already had a say (a ticked style draws a stepped slider in ticks); it has no knob
-of its own for a look. `Slider` has `Rail` (a thin track under a round knob), `Ticks` (a tick per step, which needs `.steps(..)`) and
+of its own for a look. `RadioGroup` has `Circles` (labeled circles, `.horizontal()` side by side) and `Segmented` (cells in a
+track: the accent's wash in a well, or filled in a hairline frame where the style picks solid); `segmented(..)` is a group with
+the second. `Slider` has `Rail` (a thin track under a round knob), `Ticks` (a tick per step, which needs `.steps(..)`) and
 `Bar` (a thick bar cut at the value, a stick for a knob, a dot per step; the whole slider is the place to press). A bar is as thick as
 the slider is tall less its stick's reach, so a caller's `.h(..)` sizes it, and at an end the stick leaves a small tail (`TAIL`, a few px). The pieces of the bar before and after the stick are lit as far as the
 value goes (both at the highest, none at the lowest), and each is a slice of the bar's round end, cut by the stick's gap: drawn as a
@@ -238,7 +240,7 @@ with the controlled value and the wrapper's focus to settle (gpui-base's `Slider
 on the handle it tracks).
 
 Widgets are grouped by kind, `widgets/{form,menu,nav,feedback}/`, and used flat (`widgets::checkbox`). Form: `switch`,
-`checkbox` (a builder; `Check::Mixed` for a select-all), `radio_group` and `segmented` (radio groups), `Slider` (looks: below), `input`,
+`checkbox` (a builder; `Check::Mixed` for a select-all), `radio_group` (looks: above; `segmented` for the cells), `Slider` (looks: below), `input`,
 `text_field` (the kit's frame around `input`, a `leading` or `trailing` side in a cell as tall as the field less an inset,
 at least as wide: a glyph there is as far from the side edge as from the top and bottom, a keycap takes `.h_full()` to fill
 its cell; gpui-component's `InputGroup` forces its own focus border and disabled wash, so the kit does not take it),
@@ -359,7 +361,7 @@ accessibility while the app owns the look. Check it before building a control. U
 with its tokens, the ring (`control::ring`), and the press on the primitive: its `on_change` is not used, the kit's
 press has no value). Each is moved behind its function, so no caller changes: `switch` returns a builder, `Switch`, as
 `checkbox` does, with `.on_press` and `.disabled`. A look-only one (no press) is no stop and a click does not focus it:
-the primitive tracks focus whenever it is enabled, and `press_if` stops the click's focus. Equivalents of what the kit wrote itself, kept for now because the kit's
+the primitive tracks focus whenever it is enabled, and `control::gate` stops the click's focus. Equivalents of what the kit wrote itself, kept for now because the kit's
 `control` (a ring on keyboard focus only, the tour's press hook, `Press`) and its roving keys are not theirs (their
 tabs and toggle group have no arrow keys): `Radio`, `Toggle`, `Tabs`,
 `Slider` (ranges, a log scale, touch), `Select`, `Collapsible` (a show or hide only), `Progress`. Not built yet, to

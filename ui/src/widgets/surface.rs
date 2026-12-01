@@ -132,14 +132,18 @@ pub fn overlay(element: impl IntoElement) -> Deferred {
 
 /// The window's chrome: a title bar, a sidebar, a status bar; a panel's material, a hairline on its `edge`.
 pub fn bar(edge: Edge, cx: &App) -> Div {
-    let face = &tokens(cx).material.bar;
-    let bar = filled(face).border_color(face.stroke);
+    let bar = chrome(cx).border_color(tokens(cx).material.bar.stroke);
     match edge {
         Edge::Top => bar.border_t_1(),
         Edge::Right => bar.border_r_1(),
         Edge::Bottom => bar.border_b_1(),
         Edge::Left => bar.border_l_1(),
     }
+}
+
+/// A `bar`'s material with no hairline: a view that covers the page between the bars.
+pub fn chrome(cx: &App) -> Div {
+    filled(&tokens(cx).material.bar)
 }
 
 /// A field's or a select's outline, over the face it sits on.

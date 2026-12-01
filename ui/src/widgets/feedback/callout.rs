@@ -6,8 +6,7 @@ use gpui_kit::{App, Div, ElementId, IntoElement, ParentElement, RenderOnce, Shar
 use crate::{
     Radius, Role, Text, tokens,
     widgets::{
-        collapsible,
-        collapsible::OnToggle,
+        Handler, collapsible,
         forward::{bare, element},
         icon, text,
     },
@@ -23,7 +22,7 @@ pub struct Callout {
     title: SharedString,
     description: Option<SharedString>,
     glyph: Option<&'static str>,
-    fold: Option<(ElementId, bool, OnToggle)>,
+    fold: Option<(ElementId, bool, Handler<bool>)>,
     root: Div,
 }
 

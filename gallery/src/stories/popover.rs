@@ -6,11 +6,10 @@ use gpui_kit::{
 };
 use tweak_ui::{
     Role, Text, tokens,
-    widgets::{Dropdown, MenuEvent, Popover, Press, Side, Size, Variant, button, hint, popover, popover_at, text, well},
+    widgets::{Dropdown, MenuEvent, Popover, Press, Side, Size, Variant, button, hint, popover, popover_at, select, text, well},
 };
 
 use super::{page, row, section, setter, view};
-use crate::faces::select_face;
 
 const OPTIONS: [&str; 4] = ["Flat", "Subtle", "Glass", "Outline"];
 
@@ -60,7 +59,7 @@ fn form(pick: Entity<Pick>, cx: &App) -> Popover {
             })
             .ok();
         };
-        let select = Dropdown::new(|label| select_face("surface", label, cx).w_full(), "Surface", OPTIONS, current, on_event).open(open);
+        let select = Dropdown::new(|label| select("surface", label, cx).w_full(), "Surface", OPTIONS, current, on_event).open(open);
         let close = this.clone();
         div()
             .flex()

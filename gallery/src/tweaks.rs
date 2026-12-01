@@ -15,12 +15,12 @@ use tweak_ui::{
     look::{self, tweak},
     tokens,
     widgets::{
-        Dropdown, Edge, MenuEvent, Press, Size, Slider, Variant, bar, button, clipped, eyebrow, hint, icon, icon_button, segmented, swatch,
-        switch, title,
+        Dropdown, Edge, MenuEvent, Press, Size, Slider, Variant, bar, button, clipped, eyebrow, hint, icon, icon_button, segmented, select,
+        swatch, switch, title,
     },
 };
 
-use crate::{app::Gallery, faces::select_face, icons};
+use crate::{app::Gallery, icons};
 
 /// The dock's width: its part's size comes from here, not from what it draws.
 pub(crate) const WIDTH: f32 = 320.;
@@ -133,7 +133,7 @@ impl Gallery {
         let at = Stage::ALL.iter().position(|&stage| stage == current).unwrap_or(0);
         let this = cx.weak_entity();
         Dropdown::new(
-            |label| select_face("stage-menu", label, cx),
+            |label| select("stage-menu", label, cx),
             "Stage",
             Stage::ALL.iter().map(|stage| stage.label()),
             at,

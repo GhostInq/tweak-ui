@@ -10,6 +10,7 @@ use crate::{
     motion::slide,
     tokens,
     widgets::{
+        Handler,
         button::glyph,
         control::{Press, control},
         forward::{bare, element},
@@ -19,13 +20,11 @@ use crate::{
 
 const GLYPH: f32 = 14.;
 
-pub(crate) type OnToggle = Rc<dyn Fn(bool, &mut Window, &mut App)>;
-
 struct Fold {
     id: ElementId,
     name: SharedString,
     open: bool,
-    on_toggle: OnToggle,
+    on_toggle: Handler<bool>,
 }
 
 /// A header over a body. With `fold` the whole header is a button with a chevron at its end that opens and closes the
@@ -65,7 +64,13 @@ impl Collapsible {
     }
 
     /// `fold` for a callback already boxed.
-    pub(crate) fn fold_with(mut self, id: impl Into<ElementId>, name: impl Into<SharedString>, open: bool, on_toggle: OnToggle) -> Self {
+    pub(crate) fn fold_with(
+        mut self,
+        id: impl Into<ElementId>,
+        name: impl Into<SharedString>,
+        open: bool,
+        on_toggle: Handler<bool>,
+    ) -> Self {
         self.fold = Some(Fold { id: id.into(), name: name.into(), open, on_toggle });
         self
     }

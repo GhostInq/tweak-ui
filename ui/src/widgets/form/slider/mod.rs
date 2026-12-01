@@ -15,7 +15,7 @@ pub use look::SliderLook;
 use look::{Chosen, Frame, Paint, snap};
 
 use crate::widgets::{
-    Side, Size,
+    Handler, Side, Size,
     control::{Focus, ring},
     forward::{bare, element},
     place::{self, beside},
@@ -24,7 +24,6 @@ use crate::widgets::{
 };
 use crate::{Text, tokens};
 
-type OnChange = Rc<dyn Fn(Chosen, &mut Window, &mut App)>;
 type Nudge = Rc<dyn Fn(usize, f32, &mut Window, &mut App)>;
 type Label = Rc<dyn Fn(f32) -> SharedString>;
 
@@ -76,7 +75,7 @@ pub struct Slider {
     label: Option<Label>,
     muted: bool,
     disabled: bool,
-    on_change: OnChange,
+    on_change: Handler<Chosen>,
     root: Stateful<Div>,
 }
 
@@ -99,7 +98,7 @@ impl Slider {
         range: (f32, f32),
         on_change: impl Fn(f32, f32, &mut Window, &mut App) + 'static,
     ) -> Self {
-        let on_change: OnChange =
+        let on_change: Handler<Chosen> =
             Rc::new(move |chosen, window, cx| on_change(real(range, chosen.from), real(range, chosen.to), window, cx));
         Self::build(id, name, Some(value.0), value.1, range, on_change)
     }
@@ -110,7 +109,7 @@ impl Slider {
         low: Option<f32>,
         value: f32,
         range: (f32, f32),
-        on_change: OnChange,
+        on_change: Handler<Chosen>,
     ) -> Self {
         let (id, name) = (id.into(), name.into());
         let root = div().id(id.clone()).tab_index(0).role(Aria::Slider).aria_label(name.clone());

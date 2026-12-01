@@ -1,11 +1,10 @@
 use gpui_kit::{AnyView, App, AppContext, Context, Entity, IntoElement, Render, Window, component::v_flex, prelude::*, px};
 use tweak_ui::{
     Role,
-    widgets::{Dialog, Dialogs, Dropdown, MenuEvent, Press, Size, Variant, button, dialog, dialog_card, hint},
+    widgets::{Dialog, Dialogs, Dropdown, MenuEvent, Press, Size, Variant, button, dialog, dialog_card, hint, select},
 };
 
 use super::{page, row, section, view};
-use crate::faces::select_face;
 
 const OPTIONS: [&str; 4] = ["Flat", "Subtle", "Glass", "Outline"];
 
@@ -39,7 +38,7 @@ fn form(pick: Entity<Pick>) -> Dialog {
             })
             .ok();
         };
-        let select = Dropdown::new(|label| select_face("surface", label, cx).w(px(240.)), "Surface", OPTIONS, current, on_event).open(open);
+        let select = Dropdown::new(|label| select("surface", label, cx).w(px(240.)), "Surface", OPTIONS, current, on_event).open(open);
         let close = this.clone();
         dialog_card()
             .title("Appearance")

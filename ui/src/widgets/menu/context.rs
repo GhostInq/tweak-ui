@@ -9,18 +9,15 @@ use gpui_kit::{
 };
 
 use crate::widgets::{
-    Side,
+    Callback, Handler, Side,
     clipped::clipped,
     control::{Dismiss, FocusNext, FocusPrev, Press, control, id_of},
     forward::element,
     menu::list::{ListBox, list_row},
-    place::{Close, Over, beside},
+    place::{Over, beside},
     surface::{overlay, pop},
 };
 use crate::{Text, motion::present, tokens};
-
-type OnPick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
-type OnOpen = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 
 /// A command of a context menu.
 pub struct Item {
@@ -64,8 +61,8 @@ pub struct ContextMenu {
     name: SharedString,
     root: Stateful<Div>,
     items: Vec<Item>,
-    on_pick: OnPick,
-    kept: Option<(bool, OnOpen)>,
+    on_pick: Handler<usize>,
+    kept: Option<(bool, Handler<bool>)>,
 }
 
 /// A menu named `name`, over `area`: an element with an id, which is the menu's key.
@@ -114,7 +111,7 @@ impl RenderOnce for ContextMenu {
             return area;
         }
 
-        let close: Close = {
+        let close: Callback = {
             let state = state.clone();
             Rc::new(move |window, cx| {
                 state.update(cx, |state, cx| state.dismiss(window, cx));

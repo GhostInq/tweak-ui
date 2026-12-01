@@ -4,9 +4,9 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    AccessibleAction, App, Bounds, ClickEvent, Div, ElementId, FocusHandle, InteractiveElement, KeyBinding, KeyContext, KeyboardButton,
-    KeyboardClickEvent, MouseButton, Outline, Role as Aria, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription,
-    Window, actions, base, px,
+    AccessibleAction, App, Bounds, ClickEvent, Div, ElementId, FocusHandle, InteractiveElement, IntoElement, KeyBinding, KeyContext,
+    KeyboardButton, KeyboardClickEvent, MouseButton, Outline, Role as Aria, SharedString, Stateful, StatefulInteractiveElement, Styled,
+    Subscription, Window, actions, base, prelude::FluentBuilder, px,
 };
 
 use super::anchor;
@@ -145,12 +145,23 @@ pub(crate) const DISABLED: f32 = 0.5;
 
 pub(crate) type OnPress = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
-/// `element` with its press, if it has one and is available. Without, it is a look-only sample or unavailable: no press,
-/// no tab stop, and a click on it does not focus it either, as gpui-base's primitives would.
-pub(crate) fn press_if<E: Press>(element: E, handler: Option<OnPress>, disabled: bool) -> E {
-    match handler.filter(|_| !disabled) {
-        Some(handler) => element.on_press(move |event, window, cx| handler(event, window, cx)),
-        None => element.on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default()),
+/// A gpui-base primitive: it makes its focus handle as it renders, so its disabled state, tab index, stop and handle are
+/// its own fields, not the element's.
+pub(crate) trait Primitive: StatefulInteractiveElement + IntoElement {
+    fn own(self, disabled: bool, index: Option<isize>, stop: bool, handle: Option<&FocusHandle>) -> Self;
+}
+
+/// `face` with the caller's focus and its press, if it has one and is available. Without, it is a look-only sample or
+/// unavailable: no tab stop unless the caller says so, and a click does not focus it.
+pub(crate) fn gate<P: Primitive>(face: P, focus: Focus, disabled: bool, on_press: Option<OnPress>) -> P {
+    let stop = !disabled && focus.stop.unwrap_or(on_press.is_some());
+    let face = face
+        .own(disabled, focus.index, stop, focus.handle.as_ref())
+        // Disabled, the primitive tracks no handle: a stop the caller gave the element would make one.
+        .when(disabled, |face| InteractiveElement::tab_stop(face, false));
+    match on_press.filter(|_| !disabled) {
+        Some(handler) => face.on_press(move |event, window, cx| handler(event, window, cx)),
+        None => face.keeps_focus(),
     }
 }
 

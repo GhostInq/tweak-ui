@@ -11,6 +11,7 @@ use gpui_kit::{
 };
 
 use super::{
+    Callback,
     side::Side,
     surface::{overlay, pop_toward},
 };
@@ -20,8 +21,6 @@ use crate::tokens;
 const MARGIN: Pixels = px(8.);
 /// Between a nose's tip and what it points at.
 const AIR: Pixels = px(2.);
-
-pub(crate) type Close = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// `content` over the page, `gap` off `target`.
 pub(crate) fn beside(target: Bounds<Pixels>, side: Side, align: Align, gap: Pixels, content: impl IntoElement) -> Deferred {
@@ -51,7 +50,7 @@ pub(crate) fn seen(id: &ElementId, window: &mut Window, cx: &mut App) -> Entity<
 /// The trigger's prepaint: notes where it is, and repaints the first time, for a popup that is already open to find it.
 /// `away` is given while the popup is open, and closes it once the trigger is scrolled out of sight, as a popup left over
 /// it would still take clicks.
-pub(crate) fn watch(seen: &Entity<Seen>, away: Option<Close>) -> impl Fn(Bounds<Pixels>, &mut Window, &mut App) + 'static {
+pub(crate) fn watch(seen: &Entity<Seen>, away: Option<Callback>) -> impl Fn(Bounds<Pixels>, &mut Window, &mut App) + 'static {
     let seen = seen.clone();
     move |bounds, window, cx| {
         if seen.update(cx, |seen, _| seen.0.replace(bounds).is_none()) {
@@ -92,7 +91,7 @@ impl Over {
     }
 
     /// `trigger`, closing on a press that is on neither it nor a marked popup.
-    pub(crate) fn outside(&self, trigger: Stateful<Div>, close: Close) -> Stateful<Div> {
+    pub(crate) fn outside(&self, trigger: Stateful<Div>, close: Callback) -> Stateful<Div> {
         let this = self.0.clone();
         trigger.on_mouse_down_out(move |event, window, cx| {
             if !this.iter().any(|cell| cell.get().contains(&event.position)) {

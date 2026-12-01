@@ -6,10 +6,10 @@ use gpui_kit::{AnyElement, App, Div, ElementId, Orientation, Role as Aria, Share
 use crate::{
     Text, tokens,
     widgets::{
-        Size,
+        Handler, Size,
         control::control,
         forward::{bare, element},
-        roving::{self, OnPick},
+        roving,
         text::styled,
     },
 };
@@ -22,7 +22,7 @@ pub struct Tabs {
     id: ElementId,
     labels: Vec<SharedString>,
     current: usize,
-    on_pick: OnPick,
+    on_pick: Handler<usize>,
     vertical: bool,
     badges: Vec<(usize, SharedString, AnyElement)>,
     root: Stateful<Div>,

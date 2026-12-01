@@ -1,8 +1,7 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    App, ClickEvent, Div, ElementId, Hsla, InteractiveElement, Interactivity, SharedString, StatefulInteractiveElement, StyleRefinement,
-    Styled, Window,
+    App, ClickEvent, Div, ElementId, FocusHandle, Hsla, SharedString, Window,
     base::{StyledExt, Switch as Base},
     div,
     prelude::*,
@@ -15,8 +14,8 @@ use crate::{
     motion::{fade, mix, slide},
     tokens,
     widgets::{
-        control::{DISABLED, Focus, OnPress, press_if, ring},
-        forward::bare,
+        control::{DISABLED, Focus, OnPress, Primitive, gate, ring},
+        forward::{bare, element},
     },
     words::words,
 };
@@ -93,19 +92,13 @@ impl Switch {
     }
 }
 
-impl Styled for Switch {
-    fn style(&mut self) -> &mut StyleRefinement {
-        self.face.style()
+element!(Switch, face, stateful);
+
+impl Primitive for Base {
+    fn own(self, disabled: bool, index: Option<isize>, stop: bool, handle: Option<&FocusHandle>) -> Self {
+        self.disabled(disabled).when_some(index, Self::tab_index).tab_stop(stop).when_some(handle, Self::track_focus)
     }
 }
-
-impl InteractiveElement for Switch {
-    fn interactivity(&mut self) -> &mut Interactivity {
-        self.face.interactivity()
-    }
-}
-
-impl StatefulInteractiveElement for Switch {}
 
 impl RenderOnce for Switch {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
@@ -122,15 +115,6 @@ impl RenderOnce for Switch {
                 face.bg(mix(off_color, on_color, color)).child(room(place)).child(thumb).child(room(1. - place))
             }
         };
-        // The primitive makes its handle and sets its stop as it renders: the caller's go to its own fields.
-        let face = face
-            .refine_style(&style)
-            .disabled(disabled)
-            .when_some(focus.index, |face, index| face.tab_index(index))
-            .tab_stop(!disabled && focus.stop.unwrap_or(on_press.is_some()))
-            // Disabled, the primitive tracks no handle: the stop the caller gave the element would make its own.
-            .when(disabled, |face| InteractiveElement::tab_stop(face, false))
-            .when_some(focus.handle, |face, handle| face.track_focus(&handle));
-        press_if(face, on_press, disabled)
+        gate(face.refine_style(&style), focus, disabled, on_press)
     }
 }

@@ -4,11 +4,10 @@ use gpui_kit::{
 };
 use tweak_ui::{
     Text, tokens,
-    widgets::{Dropdown, MenuEvent, Press, frame, hint, icon, icon_button, input},
+    widgets::{Dropdown, MenuEvent, Press, frame, hint, icon, icon_button, input, select},
 };
 
 use crate::{
-    faces::select_face,
     icons,
     stories::{page, row, section, setter, view},
 };
@@ -51,7 +50,7 @@ impl Selects {
         });
         let (current, open) = self.state[which];
         let id = ("dropdown", which);
-        Dropdown::new(move |label| select_face(id, label, cx).w(px(width)), "Surface", OPTIONS, current, on_event).open(open)
+        Dropdown::new(move |label| select(id, label, cx).w(px(width)), "Surface", OPTIONS, current, on_event).open(open)
     }
 
     /// An option that opens a list of its own beside it.
@@ -64,7 +63,7 @@ impl Selects {
         });
         let current = self.branch_picked.map_or(usize::MAX, |(at, _)| at);
         let picked = self.branch_picked.and_then(|(_, item)| item);
-        Dropdown::new(move |label| select_face("branch", label, cx).w(px(160.)), "Action", ACTIONS, current, on_event)
+        Dropdown::new(move |label| select("branch", label, cx).w(px(160.)), "Action", ACTIONS, current, on_event)
             .branch(2, OPENERS, picked)
             .open(open)
     }

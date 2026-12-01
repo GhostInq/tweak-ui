@@ -14,7 +14,7 @@ use crate::{
     Motion,
     motion::{fade_to, present, slide_to},
     tokens,
-    widgets::{Dismiss, hosts},
+    widgets::{Callback, Dismiss, hosts},
 };
 
 /// How far a card above lifts the one under it, and how far a card rises as it enters.
@@ -28,7 +28,6 @@ const SCRIM: usize = 8;
 const INERT: usize = 9;
 
 type Build = Rc<dyn Fn(&DialogHandle, &mut Window, &mut App) -> AnyElement>;
-type Closed = Rc<dyn Fn(&mut Window, &mut App)>;
 type Confirm = Rc<dyn Fn(&DialogHandle, &mut Window, &mut App)>;
 
 /// What to open: a name for assistive tech, and the card, built each frame it is shown.
@@ -39,7 +38,7 @@ pub struct Dialog {
     persistent: bool,
     top: bool,
     build: Build,
-    closed: Option<Closed>,
+    closed: Option<Callback>,
     confirm: Option<Confirm>,
 }
 

@@ -11,7 +11,7 @@ use gpui_kit::{
 use super::{Does, Fact, Route, Side, Signal, Tour};
 use crate::{
     Radius, Role, Text, tokens,
-    widgets::{Press, Pressed, Size, Target, Variant, button, eyebrow, hint, pop, pop_toward, sync_anchor, target, text},
+    widgets::{Callback, Press, Size, Target, Variant, button, eyebrow, hint, pop, pop_toward, sync_anchor, target, text},
 };
 
 /// What a runner asks its app.
@@ -170,7 +170,7 @@ impl Tours {
             })
         });
         let this = cx.weak_entity();
-        let pressed = matches!(step.does, Does::Press(_)).then(|| -> Pressed {
+        let pressed = matches!(step.does, Does::Press(_)).then(|| -> Callback {
             Rc::new(move |window, cx| {
                 this.update(cx, |tours, cx| {
                     if tours.entered == entered {

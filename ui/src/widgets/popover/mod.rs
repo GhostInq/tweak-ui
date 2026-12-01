@@ -20,10 +20,10 @@ use crate::{
     motion::{present, slide},
     tokens,
     widgets::{
-        Dismiss, Press, Side,
+        Callback, Dismiss, Press, Side,
         control::{Focus, id_of},
         forward::element,
-        place::{Close, Over, beside, pop_beside, seen, watch},
+        place::{Over, beside, pop_beside, seen, watch},
     },
 };
 
@@ -43,7 +43,8 @@ impl PopoverHandle {
 }
 
 type Build = Box<dyn FnOnce(&PopoverHandle, &mut Window, &mut App) -> AnyElement>;
-type OnOpenChange = Rc<dyn Fn(bool, &mut Window, &mut App)>;
+/// gpui-base's `PopoverState` takes it so.
+type OnOpenChange = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
 
 /// `content` over `trigger` while it is open, a press on the trigger opens it and closes it: a press outside it and the
 /// popover closes, and so does Escape, and scrolling the trigger out of sight. The focus goes into it when it opens and
@@ -132,18 +133,12 @@ impl Popover {
 
     /// Called with what a press, a key or the content's handle asks for: `true` to open, `false` to close.
     pub fn on_open_change(mut self, changed: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
-        self.on_open_change = Some(Rc::new(changed));
+        self.on_open_change = Some(Rc::new(move |open: &bool, window: &mut Window, cx: &mut App| changed(*open, window, cx)));
         self
     }
 }
 
 element!(Popover, root, stateful);
-
-type OpenChangeHandler = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
-
-fn wrap_on_open_change(changed: OnOpenChange) -> OpenChangeHandler {
-    Rc::new(move |open: &bool, window: &mut Window, cx: &mut App| changed(*open, window, cx))
-}
 
 impl RenderOnce for Popover {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
@@ -165,20 +160,19 @@ impl RenderOnce for Popover {
                 .on(trigger, true)
                 .aria_expanded(false)
                 .on_activate(move |_, window, cx| {
-                    let handler = on_open_change.clone().map(wrap_on_open_change);
                     toggle.update(cx, |state, cx| {
-                        state.set_on_open_change(handler);
+                        state.set_on_open_change(on_open_change.clone());
                         state.toggle_open(window, cx);
                     });
                 })
                 .on_prepaint(watch(&seen, None));
         }
-        state.update(cx, |state, _| state.set_on_open_change(on_open_change.map(wrap_on_open_change)));
+        state.update(cx, |state, _| state.set_on_open_change(on_open_change));
         let rise = slide((id.clone(), "rise"), open, window, cx);
 
         let handle = PopoverHandle(state.clone());
         let toggle = state.clone();
-        let close: Close = {
+        let close: Callback = {
             let handle = handle.clone();
             Rc::new(move |window, cx| handle.close(window, cx))
         };

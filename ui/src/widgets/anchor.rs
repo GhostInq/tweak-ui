@@ -8,6 +8,8 @@ use gpui_kit::{
     WindowId,
 };
 
+use super::Callback;
+
 /// A name the app declares as a const; `item` tells a list's rows or a select's options apart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Anchor {
@@ -25,8 +27,6 @@ impl Anchor {
     }
 }
 
-pub type Pressed = Rc<dyn Fn(&mut Window, &mut App)>;
-
 /// A window's target: its runner names it, its anchor fills in where it is.
 #[derive(Default)]
 pub struct Target {
@@ -39,7 +39,7 @@ pub struct Target {
     /// What the runner drew: bounds found elsewhere ask for a frame more.
     pub drawn: Option<Bounds<Pixels>>,
     /// Called after a press with the focus in it has done its work.
-    pub pressed: Option<Pressed>,
+    pub pressed: Option<Callback>,
     /// A blocking step's: no control but the target's and the tip's acts.
     pub blocks: bool,
     pub tip: Vec<FocusHandle>,

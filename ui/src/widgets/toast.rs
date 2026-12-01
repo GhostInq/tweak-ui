@@ -23,7 +23,7 @@ use crate::{
     motion::{full, present},
     tokens,
     widgets::{
-        Press, Size, Variant, button,
+        Callback, Press, Size, Variant, button,
         button::{glyph, icon, icon_button},
         hosts, pop, text,
     },
@@ -42,8 +42,6 @@ const GLYPH: f32 = 18.;
 const CLOSE: f32 = 32.;
 const TIMEOUT: Duration = Duration::from_secs(5);
 
-type Act = Rc<dyn Fn(&mut Window, &mut App)>;
-
 /// What to say: a title, a description or both. One alone stands in the middle, in up to two lines; both stack, a line
 /// each. A glyph before it, in its tone; one thing to do about it. Every toast is as tall as the others.
 #[derive(Clone)]
@@ -53,7 +51,7 @@ pub struct Toast {
     glyph: Option<&'static str>,
     role: Role,
     timeout: Option<Duration>,
-    action: Option<(SharedString, Act)>,
+    action: Option<(SharedString, Callback)>,
 }
 
 /// A toast with a title; `.description(..)` adds a line under it.

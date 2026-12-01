@@ -5,7 +5,6 @@
 //! (the dock closed), `TWEAK_TOUR=1` (the Tour story's tour started) and `TWEAK_KEYS="tab tab"` (keys typed first) set up a shot.
 
 mod app;
-mod faces;
 mod guide;
 mod icons;
 mod sidebar;

@@ -14,11 +14,11 @@ mod text_field;
 mod textarea;
 
 pub use checkbox::{Check, Checkbox, checkbox};
-pub use choice::{segmented, swatch};
+pub use choice::swatch;
 pub use field::{Field, field};
 pub use input::input;
 pub use number::{NumberInput, number_input};
-pub use radio::{RadioGroup, radio_group};
+pub use radio::{RadioGroup, RadioLook, radio_group, segmented};
 pub use slider::{Slider, SliderLook};
 pub use switch::{Switch, switch};
 pub use text_field::{TextField, text_field};

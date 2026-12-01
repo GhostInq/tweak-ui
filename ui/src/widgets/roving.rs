@@ -1,13 +1,9 @@
 //! Roving focus: a collection is one tab stop; keys move the focus within it.
 
-use std::rc::Rc;
-
 use gpui_kit::{App, Div, ElementId, FocusHandle, InteractiveElement, Stateful, Window};
 use rustc_hash::FxHashMap;
 
-use super::control::Press;
-
-pub(super) type OnPick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+use super::{Handler, control::Press};
 
 /// A focus handle per item, kept under the collection's `id` and pruned of removed items each render, so a reordered
 /// item keeps its focus while a deleted one drops it. The tab stop is the item focused, else `rest`: Tab leaves from
@@ -57,7 +53,7 @@ pub(super) fn moved(handles: &[FocusHandle], key: &str, window: &Window) -> Opti
 
 /// A radio-like group's keys: the arrows, Home and End move the focus and pick. Items are keyed by their labels, so a
 /// reorder keeps each one's focus.
-pub(super) fn pick_keys<E: InteractiveElement>(group: E, handles: Vec<FocusHandle>, on_pick: OnPick) -> E {
+pub(super) fn pick_keys<E: InteractiveElement>(group: E, handles: Vec<FocusHandle>, on_pick: Handler<usize>) -> E {
     group.on_key_down(move |event, window, cx| {
         let Some(next) = moved(&handles, &event.keystroke.key, window) else { return };
         handles[next].focus(window, cx);
@@ -68,7 +64,7 @@ pub(super) fn pick_keys<E: InteractiveElement>(group: E, handles: Vec<FocusHandl
 
 /// An item of a radio-like group on its focus `handle`: a pick by a click or assistive tech takes the focus too, as a
 /// key's does.
-pub(super) fn pick_item(item: Stateful<Div>, handle: &FocusHandle, index: usize, on_pick: &OnPick) -> Stateful<Div> {
+pub(super) fn pick_item(item: Stateful<Div>, handle: &FocusHandle, index: usize, on_pick: &Handler<usize>) -> Stateful<Div> {
     let (focus, on_pick) = (handle.clone(), on_pick.clone());
     item.track_focus(handle).on_activate(move |_, window, cx| {
         focus.focus(window, cx);

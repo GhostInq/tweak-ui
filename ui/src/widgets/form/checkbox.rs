@@ -1,6 +1,5 @@
 use gpui_kit::{
-    App, ClickEvent, ElementId, Hsla, InteractiveElement, Interactivity, SharedString, StatefulInteractiveElement, StyleRefinement, Styled,
-    Window,
+    App, ClickEvent, ElementId, FocusHandle, Hsla, SharedString, Window,
     base::{Checkbox as Base, CheckboxState, StateStyle},
     prelude::*,
     px,
@@ -11,7 +10,8 @@ use crate::{
     Radius, tokens,
     widgets::{
         button::glyph,
-        control::{DISABLED, Focus, OnPress, press_if, ring},
+        control::{DISABLED, Focus, OnPress, Primitive, gate, ring},
+        forward::element,
         icon,
     },
 };
@@ -101,19 +101,13 @@ impl Checkbox {
     }
 }
 
-impl Styled for Checkbox {
-    fn style(&mut self) -> &mut StyleRefinement {
-        self.face.style()
+element!(Checkbox, face, stateful);
+
+impl Primitive for Base {
+    fn own(self, disabled: bool, index: Option<isize>, stop: bool, handle: Option<&FocusHandle>) -> Self {
+        self.disabled(disabled).when_some(index, Self::tab_index).tab_stop(stop).when_some(handle, Self::track_focus)
     }
 }
-
-impl InteractiveElement for Checkbox {
-    fn interactivity(&mut self) -> &mut Interactivity {
-        self.face.interactivity()
-    }
-}
-
-impl StatefulInteractiveElement for Checkbox {}
 
 impl RenderOnce for Checkbox {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
@@ -125,16 +119,9 @@ impl RenderOnce for Checkbox {
             Check::On => Some(glyphs.0),
             Check::Mixed => Some(glyphs.1),
         };
-        // The primitive makes its handle and sets its stop as it renders: the caller's go to its own fields.
         let face = face
-            .disabled(disabled)
-            .when_some(focus.index, |face, index| face.tab_index(index))
-            .tab_stop(!disabled && focus.stop.unwrap_or(on_press.is_some()))
-            // Disabled, the primitive tracks no handle: the stop the caller gave the element would make its own.
-            .when(disabled, |face| InteractiveElement::tab_stop(face, false))
-            .when_some(focus.handle, |face, handle| face.track_focus(&handle))
             .when_some(wash, |face, wash| face.hover(move |style| style.bg(wash)))
             .when_some(mark, |face, path| face.child(icon(path, GLYPH, ink)));
-        press_if(face, on_press, disabled)
+        gate(face, focus, disabled, on_press)
     }
 }

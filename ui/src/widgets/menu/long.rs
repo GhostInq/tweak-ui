@@ -8,14 +8,13 @@ use gpui_kit::{
 use crate::{
     tokens,
     widgets::{
-        Press,
+        Handler, Press,
         control::{Focus, Watched, id_of},
         forward::element,
     },
 };
 
 type Rows = Rc<dyn Fn(Range<usize>, &mut Window, &mut App) -> Vec<Stateful<Div>>>;
-type OnPick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
 /// A list too long to make all its rows: `len` of them, of one height, of which `rows` makes only those in view. The
 /// list is one tab stop and the focus stays on it: Up, Down, Home and End move an active row, which is washed while the
@@ -30,7 +29,7 @@ pub struct LongList {
     current: Option<usize>,
     scroll: UniformListScrollHandle,
     rows: Rows,
-    on_pick: Option<OnPick>,
+    on_pick: Option<Handler<usize>>,
 }
 
 /// `list`, the caller's box with a height, named `name`; `scroll` is its own, to read and move the offset.
