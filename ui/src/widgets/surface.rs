@@ -108,6 +108,12 @@ pub fn pop(cx: &App) -> Div {
     face(&t.material.pop).rounded(t.radius(Radius::Lg))
 }
 
+/// A line across a `pop`, between a menu's sections.
+pub fn rule(cx: &App) -> Div {
+    let t = tokens(cx);
+    div().h(px(1.)).flex_none().my(t.u(1.)).bg(t.color.stroke_1)
+}
+
 /// A `pop` with no nose whatever the theme, and the gap to leave: for a popup too small for one.
 pub(crate) fn pop_bare(cx: &App) -> (Div, Pixels) {
     (pop(cx), tokens(cx).u(1.5))

@@ -15,7 +15,7 @@ use crate::widgets::{
     forward::element,
     menu::list::{ListBox, list_row},
     place::{Over, beside},
-    surface::{overlay, pop},
+    surface::{self, overlay, pop},
 };
 use crate::{Text, motion::present, tokens};
 
@@ -137,7 +137,7 @@ impl RenderOnce for ContextMenu {
         .in_pop(first);
         for (index, Item { label, danger, disabled, rule }) in items.into_iter().enumerate() {
             if rule {
-                menu = menu.child(div().h(px(1.)).my(t.u(1.)).bg(t.color.stroke_1));
+                menu = menu.child(surface::rule(cx));
             }
             let (pick, close) = (on_pick.clone(), close.clone());
             let tone = t.color.danger;

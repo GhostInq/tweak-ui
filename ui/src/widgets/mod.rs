@@ -53,7 +53,7 @@ pub use menu::{ContextMenu, Dropdown, Item, ListBox, LongList, MenuEvent, contex
 pub use nav::{Tabs, separator, tabs, toolbar};
 pub use popover::{Popover, PopoverHandle, popover, popover_at};
 pub use side::Side;
-pub use surface::{Edge, Row, Rows, bar, brackets, chrome, frame, grid, overlay, panel, pop, pop_toward, rows, well};
+pub use surface::{Edge, Row, Rows, bar, brackets, chrome, frame, grid, overlay, panel, pop, pop_toward, rows, rule, well};
 pub use text::{badge, eyebrow, figure, hint, markdown, name, styled, text, title};
 pub use tip::{Tip, TipLayer, Tipped, WithTip, tip, tipped};
 pub use toast::{Spot, Toast, ToastHandle, Toasts, note, toast};
