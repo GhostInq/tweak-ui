@@ -86,6 +86,18 @@ pub(crate) unsafe fn set_window_long(
     }
 }
 
+/// Whether this process runs under Wine (Proton): its `ntdll` exports `wine_get_version`, Windows' does not.
+pub(crate) fn under_wine() -> bool {
+    use windows::{
+        Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress},
+        core::{s, w},
+    };
+    static WINE: OnceLock<bool> = OnceLock::new();
+    *WINE.get_or_init(|| unsafe {
+        GetModuleHandleW(w!("ntdll.dll")).is_ok_and(|ntdll| GetProcAddress(ntdll, s!("wine_get_version")).is_some())
+    })
+}
+
 pub(crate) fn windows_credentials_target_name(url: &str) -> String {
     format!("zed:url={}", url)
 }

@@ -98,6 +98,7 @@ impl WindowsWindowInner {
             WM_MOVE => self.handle_move_msg(handle, lparam),
             WM_SIZE => self.handle_size_msg(wparam, lparam),
             WM_GETMINMAXINFO => self.handle_get_min_max_info_msg(lparam),
+            WM_WINDOWPOSCHANGING => self.handle_window_pos_changing_msg(handle, lparam),
             WM_ENTERSIZEMOVE | WM_ENTERMENULOOP => self.handle_size_move_loop(handle),
             WM_EXITSIZEMOVE | WM_EXITMENULOOP => self.handle_size_move_loop_exit(handle),
             WM_TIMER => self.handle_timer_msg(handle, wparam),
@@ -108,6 +109,8 @@ impl WindowsWindowInner {
             WM_PAINT => self.handle_paint_msg(handle),
             WM_CLOSE => self.handle_close_msg(),
             WM_DESTROY => self.handle_destroy_msg(handle),
+            WM_MOUSEMOVE if self.state.wine_resize.get().is_some() => self.wine_resize_step(handle),
+            WM_LBUTTONUP | WM_CAPTURECHANGED if self.state.wine_resize.get().is_some() => self.wine_resize_end(),
             WM_MOUSEMOVE => self.handle_mouse_move_msg(handle, lparam, wparam),
             WM_MOUSELEAVE | WM_NCMOUSELEAVE => self.handle_mouse_leave_msg(),
             WM_NCMOUSEMOVE => self.handle_nc_mouse_move_msg(handle, lparam),
@@ -218,6 +221,105 @@ impl WindowsWindowInner {
                 + boarder_offset.width_offset.get();
             minmax_info.ptMinTrackSize.y = min_size.height.scale(scale_factor).as_f32() as i32
                 + boarder_offset.height_offset.get();
+        }
+        Some(0)
+    }
+
+    /// Fork: under Wine a drag of a window edge is ours, not the window manager's. Left to `DefWindowProc` Wine hands it to the
+    /// window manager (`_NET_WM_MOVERESIZE`) and tells it no minimum size (`WM_GETMINMAXINFO` never reaches X11 hints for a
+    /// resizable window), so the window is squashed below ours, and each step of the manager meets the size we then force back.
+    /// Here the cursor is captured, the rectangle is worked out from where the drag began, held to the minimum size, and the
+    /// window is drawn at the new size at once, as the timer of the size-move loop does on Windows. The window still flickers
+    /// black while it is dragged under DXVK on NVIDIA: each new X size recreates the Vulkan swap chain (~12 ms in `Present`).
+    fn start_wine_resize(&self, handle: HWND, hit: u32) -> Option<isize> {
+        let mut cursor = POINT::default();
+        let mut rect = RECT::default();
+        unsafe {
+            GetCursorPos(&mut cursor).log_err()?;
+            GetWindowRect(handle, &mut rect).log_err()?;
+            SetCapture(handle);
+        }
+        self.state.wine_resize.set(Some(WineResize { hit, cursor, rect }));
+        Some(0)
+    }
+
+    fn wine_resize_step(&self, handle: HWND) -> Option<isize> {
+        let drag = self.state.wine_resize.get()?;
+        let mut cursor = POINT::default();
+        unsafe { GetCursorPos(&mut cursor) }.log_err()?;
+        let (dx, dy) = (cursor.x - drag.cursor.x, cursor.y - drag.cursor.y);
+        let scale_factor = self.state.scale_factor.get();
+        let (min_width, min_height) = self.state.min_size.map_or((1, 1), |min| {
+            (
+                min.width.scale(scale_factor).as_f32() as i32,
+                min.height.scale(scale_factor).as_f32() as i32,
+            )
+        });
+        let RECT { mut left, mut top, mut right, mut bottom } = drag.rect;
+        if matches!(drag.hit, HTLEFT | HTTOPLEFT | HTBOTTOMLEFT) {
+            left = (left + dx).min(right - min_width);
+        }
+        if matches!(drag.hit, HTRIGHT | HTTOPRIGHT | HTBOTTOMRIGHT) {
+            right = (right + dx).max(left + min_width);
+        }
+        if matches!(drag.hit, HTTOP | HTTOPLEFT | HTTOPRIGHT) {
+            top = (top + dy).min(bottom - min_height);
+        }
+        if matches!(drag.hit, HTBOTTOM | HTBOTTOMLEFT | HTBOTTOMRIGHT) {
+            bottom = (bottom + dy).max(top + min_height);
+        }
+        unsafe {
+            SetWindowPos(
+                handle,
+                None,
+                left,
+                top,
+                right - left,
+                bottom - top,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            )
+        }
+        .log_err();
+        self.draw_window(handle, false);
+        Some(0)
+    }
+
+    fn wine_resize_end(&self) -> Option<isize> {
+        self.state.wine_resize.set(None);
+        unsafe { ReleaseCapture().log_err() };
+        Some(0)
+    }
+
+    /// Fork: under Wine the window manager can also resize the window by itself (a keyboard shortcut, a drag with a modifier
+    /// key): then `WM_GETMINMAXINFO` is not asked and nothing tells the manager the minimum size; it is kept here.
+    fn handle_window_pos_changing_msg(&self, handle: HWND, lparam: LPARAM) -> Option<isize> {
+        if !crate::util::under_wine() || self.state.is_fullscreen() || self.state.is_maximized() {
+            return None;
+        }
+        let min_size = self.state.min_size?;
+        // SAFETY: for this message `lparam` points to the `WINDOWPOS` the system is about to apply.
+        let pos = unsafe { &mut *(lparam.0 as *mut WINDOWPOS) };
+        if pos.flags.0 & SWP_NOSIZE.0 != 0 || unsafe { IsIconic(handle) }.as_bool() {
+            return None;
+        }
+        let scale_factor = self.state.scale_factor.get();
+        let min_width = min_size.width.scale(scale_factor).as_f32() as i32;
+        let min_height = min_size.height.scale(scale_factor).as_f32() as i32;
+        let mut rect = RECT::default();
+        unsafe { GetWindowRect(handle, &mut rect) }.log_err();
+        let can_move = pos.flags.0 & SWP_NOMOVE.0 == 0;
+        // A dragged left or top edge moves with the size: the opposite edge stays where it was.
+        if pos.cx < min_width {
+            if can_move && pos.x != rect.left {
+                pos.x = rect.right - min_width;
+            }
+            pos.cx = min_width;
+        }
+        if pos.cy < min_height {
+            if can_move && pos.y != rect.top {
+                pos.y = rect.bottom - min_height;
+            }
+            pos.cy = min_height;
         }
         Some(0)
     }
@@ -786,6 +888,13 @@ impl WindowsWindowInner {
             return None;
         }
 
+        // Fork: the frame `DefWindowProc` keeps on the other three sides is invisible on Windows (DWM); Wine has no DWM
+        // and paints the classic 3D one, white. Under Wine there is no frame at all, and `handle_hit_test_msg` finds
+        // the edges. A maximized window keeps the default: its frame lies off screen.
+        if crate::util::under_wine() && !self.state.is_maximized() {
+            return Some(0);
+        }
+
         unsafe {
             let params = lparam.0 as *mut NCCALCSIZE_PARAMS;
             let saved_top = (*params).rgrc[0].top;
@@ -888,9 +997,9 @@ impl WindowsWindowInner {
         self.state.scale_factor.set(new_scale_factor);
         self.state.border_offset.update(handle).log_err();
 
-        self.state
-            .direct_manipulation
-            .set_scale_factor(new_scale_factor);
+        if let Some(direct_manipulation) = &self.state.direct_manipulation {
+            direct_manipulation.set_scale_factor(new_scale_factor);
+        }
 
         if is_maximized || is_fullscreen {
             // Get the monitor and its work area at the new DPI
@@ -1020,6 +1129,31 @@ impl WindowsWindowInner {
         };
 
         unsafe { ScreenToClient(handle, &mut cursor_point).ok().log_err() };
+        if crate::util::under_wine() && self.is_resizable && !self.state.is_maximized() {
+            // Fork: no frame under Wine (see `handle_calc_client_size`), so all four edges and corners are ours; the
+            // client area is the whole window, its coordinates are the window's.
+            let edge = (6 * dpi as i32 / 96).max(frame_x).max(frame_y);
+            let mut rect = RECT::default();
+            unsafe { GetWindowRect(handle, &mut rect) }.log_err();
+            let (width, height) = (rect.right - rect.left, rect.bottom - rect.top);
+            let (left, top) = (cursor_point.x < edge, cursor_point.y < edge);
+            let (right, bottom) = (cursor_point.x >= width - edge, cursor_point.y >= height - edge);
+            let hit = match (left, right, top, bottom) {
+                (true, _, true, _) => HTTOPLEFT,
+                (_, true, true, _) => HTTOPRIGHT,
+                (true, _, _, true) => HTBOTTOMLEFT,
+                (_, true, _, true) => HTBOTTOMRIGHT,
+                (true, ..) => HTLEFT,
+                (_, true, ..) => HTRIGHT,
+                (_, _, true, _) => HTTOP,
+                (_, _, _, true) => HTBOTTOM,
+                _ => 0,
+            };
+            if hit != 0 {
+                return Some(hit as _);
+            }
+            return drag_area;
+        }
         if self.is_resizable
             && !self.state.is_maximized()
             && 0 <= cursor_point.y
@@ -1075,6 +1209,15 @@ impl WindowsWindowInner {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> Option<isize> {
+        if button == MouseButton::Left
+            && matches!(
+                wparam.0 as u32,
+                HTLEFT | HTRIGHT | HTTOP | HTTOPLEFT | HTTOPRIGHT | HTBOTTOM | HTBOTTOMLEFT | HTBOTTOMRIGHT
+            )
+            && crate::util::under_wine()
+        {
+            return self.start_wine_resize(handle, wparam.0 as u32);
+        }
         if let Some(mut func) = self.state.callbacks.input.take() {
             let scale_factor = self.state.scale_factor.get();
             let mut cursor_point = POINT {
@@ -1360,7 +1503,9 @@ impl WindowsWindowInner {
     }
 
     fn handle_dm_pointer_hit_test(&self, wparam: WPARAM) -> Option<isize> {
-        self.state.direct_manipulation.on_pointer_hit_test(wparam);
+        if let Some(direct_manipulation) = &self.state.direct_manipulation {
+            direct_manipulation.on_pointer_hit_test(wparam);
+        }
         None
     }
 
@@ -1383,15 +1528,17 @@ impl WindowsWindowInner {
         self.state.frame_demand.clear();
         unsafe { ValidateRect(Some(handle), None).ok().log_err() };
 
-        self.state.direct_manipulation.update();
+        if let Some(direct_manipulation) = &self.state.direct_manipulation {
+            direct_manipulation.update();
 
-        let events = self.state.direct_manipulation.drain_events();
-        if !events.is_empty() {
-            if let Some(mut func) = self.state.callbacks.input.take() {
-                for event in events {
-                    func(event);
+            let events = direct_manipulation.drain_events();
+            if !events.is_empty() {
+                if let Some(mut func) = self.state.callbacks.input.take() {
+                    for event in events {
+                        func(event);
+                    }
+                    self.state.callbacks.input.set(Some(func));
                 }
-                self.state.callbacks.input.set(Some(func));
             }
         }
 
@@ -1414,7 +1561,8 @@ impl WindowsWindowInner {
 
         self.state.callbacks.request_frame.set(Some(request_frame));
         self.update_ime_enabled(handle);
-        if self.state.direct_manipulation.is_active() || self.state.force_render_pending.get() {
+        let gesture_active = (self.state.direct_manipulation.as_ref()).is_some_and(|dm| dm.is_active());
+        if gesture_active || self.state.force_render_pending.get() {
             self.state.frame_demand.request();
         }
 

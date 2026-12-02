@@ -206,6 +206,21 @@ impl DirectXRenderer {
         directx_devices: &DirectXDevices,
         disable_direct_composition: bool,
     ) -> Result<Self> {
+        if !disable_direct_composition {
+            match Self::create(hwnd, directx_devices, false) {
+                Ok(renderer) => return Ok(renderer),
+                // Fork: DXVK has no `CreateSwapChainForComposition`; a window swap chain does.
+                Err(error) => log::warn!("Direct Composition failed, using a window swap chain: {error:#}"),
+            }
+        }
+        Self::create(hwnd, directx_devices, true)
+    }
+
+    fn create(
+        hwnd: HWND,
+        directx_devices: &DirectXDevices,
+        disable_direct_composition: bool,
+    ) -> Result<Self> {
         if disable_direct_composition {
             log::info!("Direct Composition is disabled.");
         }

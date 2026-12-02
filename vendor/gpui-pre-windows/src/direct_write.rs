@@ -294,25 +294,18 @@ impl DirectWriteState {
         }
         unsafe {
             let builder = factory.CreateFontFallbackBuilder()?;
-            let font_set = &system_font_collection.GetFontSet()?;
             let mut unicode_ranges = Vec::new();
             for family_name in fallback_list {
                 let family_name = HSTRING::from(family_name);
-                let Some(fonts) = font_set
-                    .GetMatchingFonts(
-                        &family_name,
-                        DWRITE_FONT_WEIGHT_NORMAL,
-                        DWRITE_FONT_STRETCH_NORMAL,
-                        DWRITE_FONT_STYLE_NORMAL,
-                    )
-                    .log_err()
-                else {
+                let Some(font) = Self::matching_font_faces(
+                    system_font_collection,
+                    &family_name,
+                    DWRITE_FONT_WEIGHT_NORMAL,
+                    DWRITE_FONT_STYLE_NORMAL,
+                )
+                .next() else {
                     continue;
                 };
-                let Ok(font_face) = fonts.GetFontFaceReference(0) else {
-                    continue;
-                };
-                let font = font_face.CreateFontFace()?;
                 let mut count = 0;
                 font.GetUnicodeRanges(None, &mut count).ok();
                 if count == 0 {
@@ -336,8 +329,51 @@ impl DirectWriteState {
                 )?;
             }
             let system_fallbacks = factory.GetSystemFontFallback()?;
-            builder.AddMappings(&system_fallbacks)?;
+            // Fork: Wine stubs `AddMappings` (E_NOTIMPL); without it only the listed families fall back.
+            builder.AddMappings(&system_fallbacks).log_err();
             Ok(Some(builder.CreateFontFallback()?))
+        }
+    }
+
+    // Fork: Wine's font set stubs `GetMatchingFonts(family, ..)` (E_NOTIMPL); the family's own matching is there.
+    unsafe fn matching_font_faces(
+        collection: &IDWriteFontCollection1,
+        family: &HSTRING,
+        weight: DWRITE_FONT_WEIGHT,
+        style: DWRITE_FONT_STYLE,
+    ) -> Box<dyn Iterator<Item = IDWriteFontFace3>> {
+        let stretch = DWRITE_FONT_STRETCH_NORMAL;
+        let Some(set) = (unsafe { collection.GetFontSet() }).log_err() else {
+            return Box::new(None.into_iter());
+        };
+        match unsafe { set.GetMatchingFonts(family, weight, stretch, style) } {
+            Ok(matching) => Box::new((0..unsafe { matching.GetFontCount() }).filter_map(
+                move |index| unsafe {
+                    matching
+                        .GetFontFaceReference(index)
+                        .log_err()?
+                        .CreateFontFace()
+                        .log_err()
+                },
+            )),
+            Err(_) => {
+                let face = maybe!({
+                    let (mut index, mut exists) = (0, BOOL(0));
+                    unsafe { collection.FindFamilyName(family, &mut index, &mut exists) }.log_err()?;
+                    if !exists.as_bool() {
+                        return None;
+                    }
+                    unsafe {
+                        let font = collection
+                            .GetFontFamily(index)
+                            .log_err()?
+                            .GetFirstMatchingFont(weight, stretch, style)
+                            .log_err()?;
+                        font.CreateFontFace().log_err()?.cast().log_err()
+                    }
+                });
+                Box::new(face.into_iter())
+            }
         }
     }
 
@@ -371,23 +407,17 @@ impl DirectWriteState {
         } else {
             gpui::font_name_with_fallbacks_shared(&family, &system_ui_font_name)
         };
-        let fontset = unsafe { collection.GetFontSet().log_err()? };
         let font_family_h = HSTRING::from(family.as_str());
-        let font = unsafe {
-            fontset
-                .GetMatchingFonts(
-                    &font_family_h,
-                    font_weight_to_dwrite(weight),
-                    DWRITE_FONT_STRETCH_NORMAL,
-                    font_style_to_dwrite(style),
-                )
-                .log_err()?
+        let font_faces = unsafe {
+            Self::matching_font_faces(
+                collection,
+                &font_family_h,
+                font_weight_to_dwrite(weight),
+                font_style_to_dwrite(style),
+            )
         };
-        let total_number = unsafe { font.GetFontCount() };
-        for index in 0..total_number {
+        for font_face in font_faces {
             let res = maybe!({
-                let font_face_ref = unsafe { font.GetFontFaceReference(index).log_err()? };
-                let font_face = unsafe { font_face_ref.CreateFontFace().log_err()? };
                 let direct_write_features =
                     unsafe { Self::generate_font_features(factory, features).log_err()? };
                 let fallbacks = fallbacks.as_ref().and_then(|fallbacks| {
