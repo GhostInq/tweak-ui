@@ -95,6 +95,36 @@ fn a_rail_stacks_its_tabs_takes_up_and_down_and_ends_each_tab_with_its_badge() {
     assert!(first.right() > px(150.) && first.right() <= px(200.), "{first:?}");
 }
 
+/// Two tabs filling a 300 px strip, each badge's bounds kept.
+struct Filled {
+    badges: [Rc<Cell<Bounds<Pixels>>>; 2],
+}
+
+impl Render for Filled {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let badge = |at: usize| {
+            let seen = self.badges[at].clone();
+            div().id(("badge", at)).size(px(10.)).on_prepaint(move |bounds, _, _| seen.set(bounds))
+        };
+        let strip =
+            tabs("filled", "Places", ["A", "B"], 0, |_, _, _| {}).fill().w(px(300.)).badge(0, "1", badge(0)).badge(1, "2", badge(1));
+        div().size_full().child(strip)
+    }
+}
+
+#[test]
+fn filling_tabs_share_the_strip_each_centered_in_its_half() {
+    let mut cx = app();
+    let badges = [Rc::new(Cell::new(Bounds::default())), Rc::new(Cell::new(Bounds::default()))];
+    window_of(&mut cx, {
+        let badges = badges.clone();
+        move |_| Filled { badges }
+    });
+    let (first, second) = (badges[0].get(), badges[1].get());
+    assert!(first.right() < px(150.) && first.left() > px(50.), "the first half's middle: {first:?}");
+    assert!(second.left() > px(200.) && second.right() < px(300.), "the second half's middle: {second:?}");
+}
+
 /// A toolbar of three buttons that log their names, and a fourth one outside it.
 struct Tools {
     root: FocusHandle,

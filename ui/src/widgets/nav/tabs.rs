@@ -16,7 +16,7 @@ use crate::{
 
 /// The strip of a tab set, one tab shown at a time: one tab stop, at the current tab; the arrows, Home and End pick.
 /// A tab's label is its identity. The panel is the caller's, drawn by the current index. A strip runs along the top, or
-/// down the side as a rail (`vertical`); a tab may carry a badge.
+/// down the side as a rail (`vertical`); a tab may carry a badge. Along the top, `fill` shares the strip's width.
 #[derive(IntoElement)]
 pub struct Tabs {
     id: ElementId,
@@ -24,6 +24,7 @@ pub struct Tabs {
     current: usize,
     on_pick: Handler<usize>,
     vertical: bool,
+    fill: bool,
     badges: Vec<(usize, SharedString, AnyElement)>,
     root: Stateful<Div>,
 }
@@ -44,6 +45,7 @@ pub fn tabs(
         current,
         on_pick: Rc::new(on_pick),
         vertical: false,
+        fill: false,
         badges: Vec::new(),
     }
 }
@@ -53,6 +55,12 @@ impl Tabs {
     pub fn vertical(mut self) -> Self {
         self.vertical = true;
         self.root = self.root.aria_orientation(Orientation::Vertical);
+        self
+    }
+
+    /// The tabs share the strip's width equally, each centered in its share: no room left after the last.
+    pub fn fill(mut self) -> Self {
+        self.fill = true;
         self
     }
 
@@ -67,7 +75,7 @@ element!(Tabs, root, stateful);
 
 impl RenderOnce for Tabs {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { id, labels, current, on_pick, vertical, badges, root } = self;
+        let Self { id, labels, current, on_pick, vertical, fill, badges, root } = self;
         let (root, style) = bare(root);
         let handles = roving::stops(id.clone(), labels.iter().cloned().map(ElementId::from), Some(current), window, cx);
         let mut by_tab = if badges.is_empty() {
@@ -102,7 +110,11 @@ impl RenderOnce for Tabs {
                 .border_color(if picked { c.accent.base } else { c.accent.base.opacity(0.) })
                 .text_color(if picked { c.text_1 } else { c.text_2 })
                 .when(!picked, |tab| tab.hover(move |style| style.text_color(c.text_1)))
-                .map(|tab| if vertical { tab.justify_between().border_l_2() } else { tab.border_b_2() })
+                .map(|tab| match (vertical, fill) {
+                    (true, _) => tab.justify_between().border_l_2(),
+                    (false, true) => tab.flex_1().min_w_0().justify_center().border_b_2(),
+                    (false, false) => tab.border_b_2(),
+                })
                 .child(label.clone());
             let description = badge.as_ref().map(|(description, _)| description.clone());
             let tab = match badge {
