@@ -1,19 +1,26 @@
 use std::{cell::Cell, rc::Rc, time::Duration};
 
-use gpui_kit::{AnyWindowHandle, Context, FocusHandle, IntoElement, Render, TestAppContext, Window, div, prelude::*};
+use gpui_kit::{AnyWindowHandle, Context, FocusHandle, IntoElement, MouseButton, Render, TestAppContext, Window, div, prelude::*};
 use tweak_theme::{Knobs, Motion};
 
 use super::{Spot, Toasts, note, toast};
 use crate::{
-    testing::{app, draw, hover, press, set_knobs},
+    testing::{app, click, draw, hover, press, set_knobs},
     widgets::navigable,
 };
 
-struct Page(Toasts, FocusHandle);
+/// The toasts over a page that counts the presses it gets and says whether the pointer is on it.
+struct Page(Toasts, FocusHandle, Rc<Cell<(u32, u32)>>);
 
 impl Render for Page {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        navigable(div().size_full()).track_focus(&self.1).child(self.0.clone())
+        let (pressed, hovered) = (self.2.clone(), self.2.clone());
+        navigable(div().size_full())
+            .id("page")
+            .track_focus(&self.1)
+            .on_mouse_down(MouseButton::Left, move |_, _, _| pressed.set((pressed.get().0 + 1, pressed.get().1)))
+            .on_hover(move |&on, _, _| hovered.set((hovered.get().0, u32::from(on))))
+            .child(self.0.clone())
     }
 }
 
@@ -21,22 +28,25 @@ struct Run {
     cx: TestAppContext,
     window: AnyWindowHandle,
     toasts: Toasts,
+    under: Rc<Cell<(u32, u32)>>,
 }
 
 impl Run {
     fn new(motion: Motion) -> Self {
         let mut cx = app();
+        let under = Rc::new(Cell::new((0, 0)));
+        let page = under.clone();
         cx.update(|cx| set_knobs(cx, Knobs { motion, ..Knobs::default() }));
         let window: AnyWindowHandle = cx
             .add_window(|window, cx| {
                 let root = cx.focus_handle();
                 root.focus(window, cx);
-                Page(Toasts::new(window, cx), root)
+                Page(Toasts::new(window, cx), root, page)
             })
             .into();
         let toasts = cx.update_window(window, |_, window, cx| Toasts::of(window, cx).unwrap()).unwrap();
         draw(&mut cx, window);
-        Self { cx, window, toasts }
+        Self { cx, window, toasts, under }
     }
 
     /// The clock `millis` on, then a frame.
@@ -359,4 +369,21 @@ fn a_title_alone_or_a_description_alone_is_one_text() {
     let both = toast("Saved\nLocally").description("Preset\r\nupdated").settled();
     assert_eq!((both.title.unwrap().as_ref(), both.description.unwrap().as_ref()), ("Saved Locally", "Preset updated"));
     assert_eq!(note("Two\nlines").settled().description.unwrap().as_ref(), "Two\nlines", "one text keeps its break");
+}
+
+#[test]
+fn the_page_under_a_toast_gets_neither_its_hover_nor_its_press() {
+    let mut run = Run::new(Motion::Full);
+    run.cx.update(|cx| run.toasts.push(toast("Stays").sticky(), cx));
+    run.wait(0);
+    run.wait(1_000);
+    let size = run.cx.update_window(run.window, |_, window, _| window.viewport_size()).unwrap();
+    let on_it = (f32::from(size.width) - super::MARGIN - 20., f32::from(size.height) - super::MARGIN - 10.);
+    hover(&mut run.cx, run.window, 10., 10.);
+    assert_eq!(run.under.get(), (0, 1), "beside the card the page is hovered");
+    hover(&mut run.cx, run.window, on_it.0, on_it.1);
+    click(&mut run.cx, run.window, on_it.0, on_it.1);
+    assert_eq!(run.under.get(), (0, 0), "the card takes the pointer: (presses, hovered) of the page");
+    click(&mut run.cx, run.window, 10., 10.);
+    assert_eq!(run.under.get(), (1, 1), "beside the card the page has it");
 }

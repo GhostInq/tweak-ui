@@ -419,7 +419,9 @@ fn card(id: u64, toast: &Toast, status: ToastTransitionStatus, shown: f32, cx: &
             host.dismiss_pressed(id, window, cx);
         },
     ));
+    // The card takes the pointer: no hover or press reaches what lies under it.
     let body = pop(cx)
+        .occlude()
         .py(t.u(3.))
         .pl(t.u(3.))
         .pr(t.u(2.))
