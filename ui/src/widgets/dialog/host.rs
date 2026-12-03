@@ -36,6 +36,7 @@ pub struct Dialog {
     name: SharedString,
     alert: bool,
     persistent: bool,
+    scrim: bool,
     top: bool,
     build: Build,
     closed: Option<Callback>,
@@ -50,6 +51,7 @@ pub fn dialog<E: IntoElement>(
         name: name.into(),
         alert: false,
         persistent: false,
+        scrim: true,
         top: false,
         build: Rc::new(move |handle, window, cx| build(handle, window, cx).into_any_element()),
         closed: None,
@@ -67,6 +69,12 @@ impl Dialog {
     /// Neither Escape nor a press on the scrim closes it: only its own handle does, from a button in it.
     pub fn persistent(mut self) -> Self {
         self.persistent = true;
+        self
+    }
+
+    /// A press on the scrim does not close it, so what was typed in it stays; Escape and its × still do.
+    pub fn ignore_scrim(mut self) -> Self {
+        self.scrim = false;
         self
     }
 
@@ -340,7 +348,7 @@ impl Render for Host {
                 let base = Base::new(cx)
                     .accessibility_label(entry.dialog.name.clone())
                     .close_on_escape(false)
-                    .close_on_backdrop_press(!persistent)
+                    .close_on_backdrop_press(!persistent && entry.dialog.scrim)
                     .backdrop(catcher)
                     .popup(card)
                     .on_close(closed)

@@ -1,7 +1,7 @@
 use gpui_kit::base::StyledExt;
 use gpui_kit::{
     AbsoluteLength, AnyElement, App, DefiniteLength, Div, Entity, IntoElement, Length, MouseButton, Pixels, RenderOnce, SharedString,
-    Stateful, StyleRefinement, Window,
+    Stateful, StyleRefinement, Toggled, Window,
     component::input::{Input, InputState},
     div,
     prelude::*,
@@ -12,11 +12,14 @@ use super::{input, input::Edits};
 use crate::{
     Text, tokens,
     widgets::{
-        Size,
+        Press, Size,
+        button::glyph,
         control::DISABLED,
         forward::{bare, dress, element},
+        icon, icon_button,
         surface::frame,
     },
+    words::words,
 };
 
 /// A one-line text field over `state`, named `name`, at the style's medium height unless `.h(..)` says. A side sits in a
@@ -30,6 +33,7 @@ pub struct TextField {
     name: SharedString,
     leading: Option<AnyElement>,
     trailing: Option<AnyElement>,
+    reveal: bool,
     disabled: bool,
     edits: Edits<Input>,
     root: Stateful<Div>,
@@ -37,7 +41,16 @@ pub struct TextField {
 
 pub fn text_field(state: &Entity<InputState>, name: impl Into<SharedString>) -> TextField {
     let root = div().id(("text-field", state.entity_id()));
-    TextField { state: state.clone(), name: name.into(), leading: None, trailing: None, disabled: false, edits: Edits::default(), root }
+    TextField {
+        state: state.clone(),
+        name: name.into(),
+        leading: None,
+        trailing: None,
+        reveal: false,
+        disabled: false,
+        edits: Edits::default(),
+        root,
+    }
 }
 
 impl TextField {
@@ -48,6 +61,12 @@ impl TextField {
 
     pub fn trailing(mut self, side: impl IntoElement) -> Self {
         self.trailing = Some(side.into_any_element());
+        self
+    }
+
+    /// An eye as the trailing side that shows and masks the text again (the caller masks the state first): a password's.
+    pub fn reveal(mut self) -> Self {
+        self.reveal = true;
         self
     }
 
@@ -69,7 +88,7 @@ element!(TextField, root, stateful);
 
 impl RenderOnce for TextField {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { state, name, leading, trailing, disabled, edits, root } = self;
+        let Self { state, name, leading, trailing, reveal, disabled, edits, root } = self;
         let (root, style) = bare(root);
         let t = tokens(cx);
         let inset = t.u(1.25);
@@ -93,6 +112,7 @@ impl RenderOnce for TextField {
             })
             .refine_style(&style);
         let side = (box_height(field.style(), medium, window.rem_size()) - inset * 2.).max(px(0.));
+        let trailing = if reveal { Some(eye(&state, side, disabled, cx).into_any_element()) } else { trailing };
         // Shrinks to its square when the field is too narrow; a keycap in it is cut.
         let cell = |content: AnyElement| div().min_w(side).h(side).flex().items_center().justify_center().child(content);
         // Text with no side by it keeps a field's own padding.
@@ -105,6 +125,20 @@ impl RenderOnce for TextField {
             .child(div().flex_1().min_w_0().when(bare_start, |text| text.pl(pad)).when(bare_end, |text| text.pr(pad)).child(text))
             .children(trailing.map(cell))
     }
+}
+
+/// A masked field's eye, filling its `side` cell. Not a tab stop, and a press leaves the focus in the text: Tab goes on
+/// past the field, as a form's next control expects.
+fn eye(state: &Entity<InputState>, side: Pixels, disabled: bool, cx: &App) -> Stateful<Div> {
+    let masked = state.read(cx).presentation().is_masked();
+    let glyph = icon(if masked { glyph::EYE } else { glyph::EYE_OFF }, 16., tokens(cx).color.text_3);
+    let shown = if masked { Toggled::False } else { Toggled::True };
+    let button = icon_button(("reveal", state.entity_id()), words(cx).reveal, glyph, f32::from(side), cx).aria_toggled(shown);
+    if disabled {
+        return button.unavailable();
+    }
+    let state = state.clone();
+    button.keeps_focus().on_activate(move |_, window, cx| state.update(cx, |state, cx| state.toggle_masked(window, cx)))
 }
 
 /// The field's height inside its border, as layout clamps it, `fallback` under a height that is no length. Layout cannot

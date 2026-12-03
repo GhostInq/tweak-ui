@@ -1,5 +1,6 @@
 //! The few words the kit says itself, apart from what its caller gives each control: the cells of an HUD switch, the
-//! names of a number field's steppers. English until the app sets its own, from its catalog, once and on a language change.
+//! names of a number field's steppers and of a text field's reveal. English until the app sets its own, from its catalog,
+//! once and on a language change.
 
 use gpui_kit::{App, Global, SharedString};
 
@@ -11,6 +12,8 @@ pub struct Words {
     /// What assistive tech calls a number field's `-` and `+`.
     pub decrease: SharedString,
     pub increase: SharedString,
+    /// What assistive tech calls a masked text field's eye, pressed while the text shows.
+    pub reveal: SharedString,
 }
 
 impl Default for Words {
@@ -20,6 +23,7 @@ impl Default for Words {
             on: SharedString::new_static("On"),
             decrease: SharedString::new_static("Decrease"),
             increase: SharedString::new_static("Increase"),
+            reveal: SharedString::new_static("Show password"),
         }
     }
 }
@@ -47,7 +51,13 @@ mod tests {
     fn the_words_are_english_until_the_app_sets_its_own() {
         let cx = app();
         cx.update(|cx| assert_eq!(words(cx), Words::default()));
-        let own = Words { off: "Aus".into(), on: "An".into(), decrease: "Weniger".into(), increase: "Mehr".into() };
+        let own = Words {
+            off: "Aus".into(),
+            on: "An".into(),
+            decrease: "Weniger".into(),
+            increase: "Mehr".into(),
+            reveal: "Passwort zeigen".into(),
+        };
         cx.update(|cx| set_words(cx, own.clone()));
         cx.update(|cx| assert_eq!(words(cx), own));
     }

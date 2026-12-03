@@ -12,6 +12,8 @@ pub enum Variant {
     Soft,
     Outline,
     Ghost,
+    /// Text in a line, in the body's style whatever the size: no face, an underline on hover.
+    Link,
 }
 
 /// Heights follow the style, never density.
@@ -57,18 +59,19 @@ pub fn pressable(
     let neutral = role == Role::Neutral;
     let sizing = t.character.controls[size as usize];
     let ring = |color| BoxShadow::new(px(0.), px(0.), color).spread_radius(px(1.)).inset();
-    let base = styled(div(), Text::Label, t)
-        .id(id)
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
+    let base = |text| styled(div(), text, t).id(id).flex().flex_none().items_center().justify_center().cursor_pointer();
+    // A link reads as the text around it; a button has a face of its size.
+    if variant == Variant::Link {
+        let (text, lit) = if neutral { (c.text_2, c.text_1) } else { (tone.ink, tone.ink) };
+        let link = base(Text::Body).text_color(text).hover(move |style| style.text_color(lit).underline());
+        return control(link, Aria::Button, name, cx);
+    }
+    let base = base(Text::Label)
         .gap(t.u(2.5))
         .h(px(sizing.height))
         .px(px(if size == Size::Lg { 16. } else { 12. }))
         .rounded(t.radius(Radius::Base))
-        .text_size(t.text(sizing.text))
-        .cursor_pointer();
+        .text_size(t.text(sizing.text));
     let face = match variant {
         Variant::Solid => base.bg(tone.base).text_color(tone.fg).hover(move |style| style.bg(tone.hover)),
         Variant::Soft => base.bg(tone.soft).text_color(tone.ink).hover(move |style| style.bg(tone.soft_hover)),
@@ -81,6 +84,7 @@ pub fn pressable(
             let (hover, text_1) = if role == Role::Danger { (tone.soft, tone.ink) } else { (c.hover, c.text_1) };
             base.text_color(if neutral { c.text_2 } else { tone.ink }).hover(move |style| style.bg(hover).text_color(text_1))
         }
+        Variant::Link => unreachable!("a link has no face"),
     };
     control(face, Aria::Button, name, cx)
 }
@@ -99,6 +103,8 @@ pub(super) mod glyph {
     pub const TRIANGLE_ALERT: &str = "icons/triangle-alert.svg";
     pub const CIRCLE_X: &str = "icons/circle-x.svg";
     pub const INFO: &str = "icons/info.svg";
+    pub const EYE: &str = "icons/eye.svg";
+    pub const EYE_OFF: &str = "icons/eye-off.svg";
 }
 
 /// An svg at `path` in the app's assets, in `color`: an icon takes no color from its parent.
@@ -134,7 +140,8 @@ mod tests {
 
     #[test]
     fn every_glyph_a_control_draws_is_in_the_stock_assets() {
-        for path in [glyph::CHECK, glyph::MINUS, glyph::PLUS, glyph::X, glyph::CHEVRON_DOWN, glyph::CHEVRON_UP, glyph::CHEVRON_RIGHT] {
+        let paths = [glyph::CHECK, glyph::MINUS, glyph::PLUS, glyph::X, glyph::CHEVRON_DOWN, glyph::CHEVRON_UP, glyph::CHEVRON_RIGHT];
+        for path in paths.into_iter().chain([glyph::EYE, glyph::EYE_OFF]) {
             assert!(matches!(Assets.load(path), Ok(Some(_))), "{path} is not in the default assets");
         }
     }

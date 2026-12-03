@@ -15,7 +15,13 @@ pub fn make(_: &mut Window, cx: &mut App) -> AnyView {
 impl Render for Buttons {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let roles = [Role::Accent, Role::Neutral, Role::Danger];
-        let variants = [(Variant::Solid, "Solid"), (Variant::Soft, "Soft"), (Variant::Outline, "Outline"), (Variant::Ghost, "Ghost")];
+        let variants = [
+            (Variant::Solid, "Solid"),
+            (Variant::Soft, "Soft"),
+            (Variant::Outline, "Outline"),
+            (Variant::Ghost, "Ghost"),
+            (Variant::Link, "Link"),
+        ];
         let sizes = [(Size::Sm, "Small"), (Size::Md, "Medium"), (Size::Lg, "Large")];
         page(cx)
             .child(section("VARIANTS", cx).children(roles.iter().enumerate().map(|(r, &role)| {

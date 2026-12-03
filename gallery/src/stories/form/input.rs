@@ -19,11 +19,13 @@ struct Fields {
     trailing: Entity<InputState>,
     search: Entity<InputState>,
     clear: Entity<InputState>,
+    password: Entity<InputState>,
     tall: Entity<InputState>,
     off: Entity<InputState>,
 }
 
 pub fn make(window: &mut Window, cx: &mut App) -> AnyView {
+    let password = cx.new(|cx| InputState::new(window, cx).placeholder("password").default_value("hunter2").masked(true));
     let mut state = |placeholder: &'static str, value: &'static str| {
         cx.new(|cx| InputState::new(window, cx).placeholder(placeholder).default_value(value))
     };
@@ -34,6 +36,7 @@ pub fn make(window: &mut Window, cx: &mut App) -> AnyView {
         trailing: state("search", ""),
         search: state("search 3,654 files", ""),
         clear: state("", "Annual report"),
+        password,
         tall: state("search", ""),
         off: state("", "Annual report"),
     };
@@ -59,6 +62,7 @@ impl Render for Fields {
                 section("BOTH SIDES", cx).child(field(&self.search, "Search").w(px(380.)).leading(glyph(">")).trailing(keys("search-key"))),
             )
             .child(section("CLEAR BUTTON", cx).child(field(&self.clear, "Document").trailing(close)))
+            .child(section("PASSWORD, REVEAL", cx).child(field(&self.password, "Password").reveal()))
             .child(
                 section("TALLER, SIDES FOLLOW", cx)
                     .child(field(&self.tall, "Search").w(px(380.)).h(px(44.)).leading(glyph(">")).trailing(keys("tall-key"))),

@@ -201,7 +201,7 @@ Keyboard:
 A stateful component takes a stable id from its caller, and keeps its inner state (hover, transition) under that id,
 never under its type name or position: two rows of one list must not share or swap state when reordered.
 
-Variants are enums (`Variant`, `Role`, `Size`). Options are data the caller gives (a segmented control's labels and
+Variants are enums (`Variant`, `Role`, `Size`; `Variant::Link` is text in a line, underlined on hover). Options are data the caller gives (a segmented control's labels and
 the picked index), never a trait of the theme's knobs. Text editing, scrolling, tooltips and virtual lists come from
 gpui-component, painted from the same tokens (its theme is set from them on each change); the kit owns what is
 visible. Glyphs are the app's assets: a kit widget takes an svg path or a made `Svg`, except the few it draws itself
@@ -243,7 +243,7 @@ Widgets are grouped by kind, `widgets/{form,menu,nav,feedback}/`, and used flat 
 `checkbox` (a builder; `Check::Mixed` for a select-all), `radio_group` (looks: above; `segmented` for the cells), `Slider` (looks: below), `input`,
 `text_field` (the kit's frame around `input`, a `leading` or `trailing` side in a cell as tall as the field less an inset,
 at least as wide: a glyph there is as far from the side edge as from the top and bottom, a keycap takes `.h_full()` to fill
-its cell; gpui-component's `InputGroup` forces its own focus border and disabled wash, so the kit does not take it),
+its cell; `.reveal()` makes the trailing side an eye that shows and masks a masked state's text, no tab stop, its name `Words::reveal`; gpui-component's `InputGroup` forces its own focus border and disabled wash, so the kit does not take it),
 `textarea`, `number_input`, `Field` (a caption, a hint or an error around a control: it only draws, the control keeps
 its name and focus). Nav: `tabs` (the strip; the caller draws the panel by the current index), `toolbar` (gpui-base's `Toolbar`: Left and
 Right walk its controls, wrapping, with Tab walking them too; `separator` between groups). Feedback: `progress`
@@ -537,7 +537,8 @@ callbacks, a focus trap and its role, one per window as far as input goes.
   language. `Dialog::at_top()` hangs the card from a line 24 units down instead of centering it (a card that changes
   height, like tabs, then grows downward and does not jump); the covered cards under it keep the same line.
 - Done: `Dialogs` (`open`, `any_open`, `refocus`, `DialogHandle::close` and `is_open`, `Dialogs::of`), `dialog(name,
-  build)` with `.alert()`, `.persistent()` (neither Escape nor the scrim closes it: what must be answered) and
+  build)` with `.alert()`, `.persistent()` (neither Escape nor the scrim closes it: what must be answered), `.ignore_scrim()` (a form: the
+  scrim leaves it open, Escape and × close it) and
   `.on_close` (deferred, after any close), `dialog_card()` (title, description, body, actions, `.headed()`), the story
   Overlay / Dialog; tests: Tab stays in the top card, Escape and the scrim reach the top only, a press in the card is
   not the scrim's, a closing card is drawn until its exit ends, none snaps, a headed card stays in the window.

@@ -286,6 +286,16 @@ fn a_persistent_dialog_ignores_escape_and_the_scrim_and_closes_by_its_own_handle
 }
 
 #[test]
+fn a_dialog_that_ignores_the_scrim_still_closes_on_escape() {
+    let mut run = Run::new(Motion::None);
+    run.open_made(dialog("form", |_, _, _| dialog_card().title("Form")).ignore_scrim());
+    run.press_scrim();
+    assert_eq!(run.counts().0, 1, "the scrim leaves it open");
+    run.press("escape");
+    assert_eq!(run.counts().0, 0, "Escape closes it");
+}
+
+#[test]
 fn enter_confirms_while_the_card_has_the_focus_and_a_control_in_it_keeps_its_own() {
     let mut run = Run::new(Motion::None);
     let log = run.log.clone();
