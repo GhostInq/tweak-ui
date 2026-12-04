@@ -1,7 +1,10 @@
 use gpui_kit::{
     AnyElement, App, Div, Entity, IntoElement, RenderOnce, SharedString, Stateful, Window,
     base::StyledExt,
-    component::input::{Textarea as Editor, TextareaState},
+    component::{
+        Sizable,
+        input::{Textarea as Editor, TextareaState},
+    },
     div,
     prelude::*,
 };
@@ -54,7 +57,9 @@ impl RenderOnce for Textarea {
         let Self { state, name, edits, children, root } = self;
         let (root, style) = bare(root);
         let t = tokens(cx);
-        let editor = edits.apply(caret_safe(Editor::new(&state).appearance(false).aria_label(name), Text::Field, cx));
-        dress(root, frame(cx)).w_full().px(t.u(3.)).py(t.u(2.)).refine_style(&style).child(editor).children(children)
+        // The editor pads itself by its size, 10 px by 8 at the default: the smallest leaves 4 by 0, and the frame adds the
+        // rest, so the text sits where a text field's does.
+        let editor = edits.apply(caret_safe(Editor::new(&state).xsmall().appearance(false).aria_label(name), Text::Field, cx));
+        dress(root, frame(cx)).w_full().px(t.u(2.)).py(t.u(1.75)).refine_style(&style).child(editor).children(children)
     }
 }

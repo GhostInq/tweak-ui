@@ -21,6 +21,7 @@ struct Fields {
     clear: Entity<InputState>,
     password: Entity<InputState>,
     tall: Entity<InputState>,
+    axis: Entity<InputState>,
     off: Entity<InputState>,
 }
 
@@ -38,6 +39,7 @@ pub fn make(window: &mut Window, cx: &mut App) -> AnyView {
         clear: state("", "Annual report"),
         password,
         tall: state("search", ""),
+        axis: state("", "3341.43"),
         off: state("", "Annual report"),
     };
     view(cx, |_| fields)
@@ -67,6 +69,7 @@ impl Render for Fields {
                 section("TALLER, SIDES FOLLOW", cx)
                     .child(field(&self.tall, "Search").w(px(380.)).h(px(44.)).leading(glyph(">")).trailing(keys("tall-key"))),
             )
+            .child(section("PREFIX, DENSE", cx).child(field(&self.axis, "X").w(px(110.)).dense().prefix("X")))
             .child(section("DISABLED", cx).child(field(&self.off, "Document").leading(glyph("/")).trailing(keys("off-key")).disabled(true)))
     }
 }

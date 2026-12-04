@@ -58,6 +58,7 @@ pub struct Popover {
     side: Side,
     align: Align,
     width: Pixels,
+    tight: bool,
     open: Option<bool>,
     on_open_change: Option<OnOpenChange>,
     /// Where it is for, when it has no trigger.
@@ -100,6 +101,7 @@ impl Popover {
             side: Side::Bottom,
             align: Align::Center,
             width: WIDTH,
+            tight: false,
             open: None,
             on_open_change: None,
             at,
@@ -123,6 +125,12 @@ impl Popover {
         self
     }
 
+    /// The pad of a menu (one unit) for content that is a list: its rows set their own inset, so none is added twice.
+    pub fn tight(mut self) -> Self {
+        self.tight = true;
+        self
+    }
+
     /// Whether it is open, said by its owner, who may open it from anywhere: its trigger's press, Escape, a press outside
     /// and `handle.close` only ask, through `on_open_change`. An owner that does not follow what is asked keeps it as it
     /// was. The focus goes into it as it opens.
@@ -142,7 +150,7 @@ element!(Popover, root, stateful);
 
 impl RenderOnce for Popover {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { name, root: mut trigger, content, side, align, width, open: owned, on_open_change, at } = self;
+        let Self { name, root: mut trigger, content, side, align, width, tight, open: owned, on_open_change, at } = self;
         let id = id_of(&mut trigger);
         let state = window.use_keyed_state((id.clone(), "state"), cx, |_, cx| PopoverState::new(false, cx));
         if let Some(open) = owned {
@@ -201,7 +209,7 @@ impl RenderOnce for Popover {
             .aria_label(name)
             .track_focus(&focus)
             .w(width)
-            .p(t.u(3.))
+            .p(t.u(if tight { 1. } else { 3. }))
             .opacity(shown.progress)
             .child(content(&handle, window, cx));
         // The popover comes out of its trigger: it starts a little nearer it.

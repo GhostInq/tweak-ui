@@ -18,6 +18,7 @@ use crate::{
         forward::{bare, dress, element},
         icon, icon_button,
         surface::frame,
+        text::text,
     },
     words::words,
 };
@@ -32,8 +33,10 @@ pub struct TextField {
     state: Entity<InputState>,
     name: SharedString,
     leading: Option<AnyElement>,
+    prefix: Option<SharedString>,
     trailing: Option<AnyElement>,
     reveal: bool,
+    dense: bool,
     disabled: bool,
     edits: Edits<Input>,
     root: Stateful<Div>,
@@ -45,8 +48,10 @@ pub fn text_field(state: &Entity<InputState>, name: impl Into<SharedString>) -> 
         state: state.clone(),
         name: name.into(),
         leading: None,
+        prefix: None,
         trailing: None,
         reveal: false,
+        dense: false,
         disabled: false,
         edits: Edits::default(),
         root,
@@ -59,6 +64,13 @@ impl TextField {
         self
     }
 
+    /// A short dimmed text before the value, as wide as it is: an axis, a unit. A `leading` side is a cell, at least a
+    /// square; this is for what is no more than a letter or two.
+    pub fn prefix(mut self, text: impl Into<SharedString>) -> Self {
+        self.prefix = Some(text.into());
+        self
+    }
+
     pub fn trailing(mut self, side: impl IntoElement) -> Self {
         self.trailing = Some(side.into_any_element());
         self
@@ -67,6 +79,12 @@ impl TextField {
     /// An eye as the trailing side that shows and masks the text again (the caller masks the state first): a password's.
     pub fn reveal(mut self) -> Self {
         self.reveal = true;
+        self
+    }
+
+    /// Two units of room at the edge of the text, not three: for a short value in a narrow box (a coordinate).
+    pub fn dense(mut self) -> Self {
+        self.dense = true;
         self
     }
 
@@ -88,7 +106,7 @@ element!(TextField, root, stateful);
 
 impl RenderOnce for TextField {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { state, name, leading, trailing, reveal, disabled, edits, root } = self;
+        let Self { state, name, leading, prefix, trailing, reveal, dense, disabled, edits, root } = self;
         let (root, style) = bare(root);
         let t = tokens(cx);
         let inset = t.u(1.25);
@@ -116,12 +134,17 @@ impl RenderOnce for TextField {
         // Shrinks to its square when the field is too narrow; a keycap in it is cut.
         let cell = |content: AnyElement| div().min_w(side).h(side).flex().items_center().justify_center().child(content);
         // Text with no side by it keeps a field's own padding.
-        let pad = t.u(3.) - inset;
-        let (bare_start, bare_end) = (leading.is_none(), trailing.is_none());
+        let pad = t.u(if dense { 2. } else { 3. }) - inset;
+        let (bare_start, bare_end) = (leading.is_none() && prefix.is_none(), trailing.is_none());
+        let prefix = prefix.map(|prefix| {
+            let prefix = text(Text::Field, prefix, cx).flex_none().text_color(t.color.text_3);
+            div().flex_none().when(leading.is_none(), |prefix| prefix.pl(pad)).child(prefix)
+        });
         // One line tall, centered: the editor draws its line at the top of whatever box it is given.
         let text = edits.apply(input(&state, Text::Field, cx).h_auto().py_0().aria_label(name).disabled(disabled));
         field
             .children(leading.map(cell))
+            .children(prefix)
             .child(div().flex_1().min_w_0().when(bare_start, |text| text.pl(pad)).when(bare_end, |text| text.pr(pad)).child(text))
             .children(trailing.map(cell))
     }

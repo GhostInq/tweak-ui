@@ -59,6 +59,7 @@ pub static STORIES: &[Story] = &[
     story("Menu", "List box", menu::list::make),
     story("Menu", "Context menu", menu::context::make),
     story("Nav", "Tabs", nav::tabs::make),
+    story("Nav", "Pager", nav::pager::make),
     story("Feedback", "Progress", feedback::progress::make),
     story("Feedback", "Callout", feedback::callout::make),
     story("Disclosure", "Collapsible", collapsible::make),

@@ -145,7 +145,7 @@ sends commands back, nothing else.
    stop kept. Names are required.
    Every control is an element: its caller's style, handlers, focus and `.tip(..)` work on it as on a `Div` (a builder
    holds its `root` and `element!` forwards to it; `element_tests` lists them), so none is wrapped to get one.
-   A select is `Dropdown` over a face of the current label (`select`, or the caller's own): it owns the trigger's role, name, value
+   A select is `Dropdown` over a face of the current label (`select`, whose label is a text or a glyph and a text in a row; or the caller's own): it owns the trigger's role, name, value
    and availability. A collection's item takes `on_activate`: the same callback, its collection keeping the stops;
    `ListBox` is that collection for rows in the caller's box, headings between them as plain children; `.menu()` makes
    it a menu of commands. A `Dropdown`'s list lines up with its trigger's start or end (`.align`), opens scrolled to
@@ -243,10 +243,13 @@ Widgets are grouped by kind, `widgets/{form,menu,nav,feedback}/`, and used flat 
 `checkbox` (a builder; `Check::Mixed` for a select-all), `radio_group` (looks: above; `segmented` for the cells), `Slider` (looks: below), `input`,
 `text_field` (the kit's frame around `input`, a `leading` or `trailing` side in a cell as tall as the field less an inset,
 at least as wide: a glyph there is as far from the side edge as from the top and bottom, a keycap takes `.h_full()` to fill
-its cell; `.reveal()` makes the trailing side an eye that shows and masks a masked state's text, no tab stop, its name `Words::reveal`; gpui-component's `InputGroup` forces its own focus border and disabled wash, so the kit does not take it),
-`textarea`, `number_input`, `Field` (a caption, a hint or an error around a control: it only draws, the control keeps
+its cell; `.prefix(..)` is a short dimmed text before the value as wide as it is (an axis, a unit), no cell; `.dense()` takes two units of room at the edge of bare text, not three, for a short value in a narrow box; `.reveal()` makes the trailing side an eye that shows and masks a masked state's text, no tab stop, its name `Words::reveal`; gpui-component's `InputGroup` forces its own focus border and disabled wash, so the kit does not take it),
+`textarea` (its editor at the smallest size, so its text sits where a text field's does: the frame adds what the editor's own padding leaves), `number_input`, `Field` (a caption, a hint or an error around a control: it only draws, the control keeps
 its name and focus). Nav: `tabs` (the strip; the caller draws the panel by the current index), `toolbar` (gpui-base's `Toolbar`: Left and
-Right walk its controls, wrapping, with Tab walking them too; `separator` between groups). Feedback: `progress`
+Right walk its controls, wrapping, with Tab walking them too; `separator` between groups), `pager` (one thing in several pages, a picture among
+a pin's: arrows over its content at its sides, `n / count` at its foot, Left, Right, Home and End while the focus is inside, the keys bound in `PAGER_CONTEXT` by `bind_keys`;
+it draws no page and keeps none: `at` is the one shown, `on_page` hears the one asked for and the pages go round; the arrows' names are `Words::previous` and `next`, their
+glyphs `.glyphs(..)`, `.label(..)` names the page in the counter, and nothing is drawn over one page; a press on an arrow goes no further). Feedback: `progress`
 (a value, `.parts(..)` of a whole, or `.indeterminate()`) and `callout` (a tone, a title and a text; it can fold). Flat: `toggle` (a button on or off), `collapsible`
 (a header over a body, folded by the caller's `open`: a header that is a button with a chevron, or a plain one, with
 `.trailing(..)` controls beside it that a press on never folds; the callout is built on it), `grip` (a side panel's
@@ -409,7 +412,8 @@ the switch, which Motion will use).
 
 ## Popovers
 
-`popover(name, trigger, |handle, window, cx| content)` (`Popover`; `.side(..)`, `.align(..)`, `.width(..)`): a pop beside
+`popover(name, trigger, |handle, window, cx| content)` (`Popover`; `.side(..)`, `.align(..)`, `.width(..)`, `.tight()` for the pad of a menu
+when the content is a list whose rows set their own inset): a pop beside
 its trigger that holds controls, over the page and not modal. The trigger is a control the caller made, with an id, which
 keys the popover: a press on it opens and closes it; `handle.close(..)` closes it from the content, which is built each
 frame it is shown. The focus goes into the content on open and back to where it was on close.

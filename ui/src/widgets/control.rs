@@ -37,6 +37,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-tab", FocusPrev, Some(KEY_CONTEXT)),
         KeyBinding::new("escape", Dismiss, Some(KEY_CONTEXT)),
     ]);
+    super::pager::bind_keys(cx);
 }
 
 /// Tab and Shift-Tab walk the window's tab stops, or the active focus trap's (a dialog's) alone: on the app's root,

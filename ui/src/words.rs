@@ -14,6 +14,9 @@ pub struct Words {
     pub increase: SharedString,
     /// What assistive tech calls a masked text field's eye, pressed while the text shows.
     pub reveal: SharedString,
+    /// What assistive tech calls a pager's arrows.
+    pub previous: SharedString,
+    pub next: SharedString,
 }
 
 impl Default for Words {
@@ -24,6 +27,8 @@ impl Default for Words {
             decrease: SharedString::new_static("Decrease"),
             increase: SharedString::new_static("Increase"),
             reveal: SharedString::new_static("Show password"),
+            previous: SharedString::new_static("Previous"),
+            next: SharedString::new_static("Next"),
         }
     }
 }
@@ -57,6 +62,8 @@ mod tests {
             decrease: "Weniger".into(),
             increase: "Mehr".into(),
             reveal: "Passwort zeigen".into(),
+            previous: "Zurück".into(),
+            next: "Weiter".into(),
         };
         cx.update(|cx| set_words(cx, own.clone()));
         cx.update(|cx| assert_eq!(words(cx), own));

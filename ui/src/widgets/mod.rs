@@ -17,6 +17,7 @@ mod hosts;
 mod key_tests;
 mod menu;
 mod nav;
+mod pager;
 mod place;
 mod popover;
 mod roving;
@@ -51,6 +52,7 @@ pub use form::{
 pub use grip::{Span, grip};
 pub use menu::{ContextMenu, Dropdown, Item, ListBox, LongList, MenuEvent, context_menu, drives, list_option, list_row, long_list, select};
 pub use nav::{Tabs, separator, tabs, toolbar};
+pub use pager::{PAGER_CONTEXT, Pager, pager};
 pub use popover::{Popover, PopoverHandle, popover, popover_at};
 pub use side::Side;
 pub use surface::{Edge, Row, Rows, bar, brackets, chrome, frame, grid, overlay, panel, pop, pop_toward, rows, rule, well};
