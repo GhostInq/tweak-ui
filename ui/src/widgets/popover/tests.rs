@@ -8,17 +8,19 @@ use std::{
 };
 
 use gpui_kit::{
-    AnyWindowHandle, Bounds, Context, FocusHandle, IntoElement, Pixels, Render, TestAppContext, Window, base::ElementExt, div, prelude::*,
-    px,
+    AnyWindowHandle, Bounds, Context, FocusHandle, IntoElement, KeyBinding, Pixels, Render, TestAppContext, Window, actions,
+    base::ElementExt, div, prelude::*, px,
 };
 use tweak_theme::{Knobs, Motion};
 
 use super::{popover, popover_at};
 use crate::{
     Role,
-    testing::{app, click, draw, press, set_knobs},
+    testing::{app, click, draw, press, set_knobs, window_of},
     widgets::{Dropdown, MenuEvent, Press, Size, Variant, button, navigable},
 };
+
+actions!(popover_tests, [Leave]);
 
 /// Where the trigger and the content were drawn: `debug_selector` records nothing in a release build. The content's is
 /// cleared with each render, so a popover that is not drawn leaves none.
@@ -383,4 +385,44 @@ fn a_popover_takes_its_callers_tab_stop_over_the_kits_default() {
     assert!(!at(&mut cx, &after), "a trigger the caller made a stop is one");
     press(&mut cx, window, "tab");
     assert!(at(&mut cx, &after), "Tab passes the triggers its caller made no stop");
+}
+
+/// A popover inside a view of the app's own, whose context binds Escape: deeper than the kit's.
+struct Leaving {
+    root: FocusHandle,
+    left: Rc<Cell<bool>>,
+    drawn: Drawn,
+}
+
+impl Render for Leaving {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (left, Drawn { trigger, content }) = (self.left.clone(), self.drawn.clone());
+        content.set(None);
+        let at = button("open", "Open", Variant::Outline, Role::Neutral, Size::Md, cx).on_prepaint(move |bounds, _, _| trigger.set(bounds));
+        let menu = popover("Menu", at, move |_, _, _| div().size(px(40.)).on_prepaint(move |bounds, _, _| content.set(Some(bounds))));
+        let own = div().key_context("Own").on_action(move |_: &Leave, _, _| left.set(true)).child(menu);
+        navigable(div().size_full()).track_focus(&self.root).child(div().absolute().left(px(100.)).top(px(100.)).child(own))
+    }
+}
+
+#[test]
+fn its_escape_comes_before_one_an_app_binds_around_it() {
+    let mut cx = app();
+    cx.update(|cx| {
+        set_knobs(cx, Knobs { motion: Motion::None, ..Knobs::default() });
+        cx.bind_keys([KeyBinding::new("escape", Leave, Some("Own"))]);
+    });
+    let (left, drawn) = (Rc::new(Cell::new(false)), Drawn::default());
+    let window = window_of(&mut cx, {
+        let (left, drawn) = (left.clone(), drawn.clone());
+        move |root| Leaving { root, left, drawn }
+    });
+    draw(&mut cx, window);
+    draw(&mut cx, window);
+    press(&mut cx, window, "tab enter");
+    assert!(drawn.content.get().is_some());
+    press(&mut cx, window, "escape");
+    assert!(drawn.content.get().is_none() && !left.get(), "the popover closes; the app's Escape waits");
+    press(&mut cx, window, "escape");
+    assert!(left.get(), "then it is the app's");
 }

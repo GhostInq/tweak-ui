@@ -20,7 +20,7 @@ use crate::{
     motion::{present, slide},
     tokens,
     widgets::{
-        Callback, Dismiss, Press, Side,
+        Callback, Dismiss, KEY_CONTEXT, Press, Side,
         control::{Focus, id_of},
         forward::element,
         place::{Over, beside, pop_beside, seen, watch},
@@ -195,6 +195,8 @@ impl RenderOnce for Popover {
         let focus = state.read(cx).focus_handle(cx);
         let body = pop
             .id((id, "content"))
+            // Its Escape comes before one an app binds in a context of its own around it.
+            .key_context(KEY_CONTEXT)
             .role(Aria::Dialog)
             .aria_label(name)
             .track_focus(&focus)

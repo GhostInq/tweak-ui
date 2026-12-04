@@ -11,7 +11,7 @@ use gpui_kit::{
 use crate::widgets::{
     Callback, Handler, Side,
     clipped::clipped,
-    control::{Dismiss, FocusNext, FocusPrev, Press, control, id_of},
+    control::{Dismiss, FocusNext, FocusPrev, KEY_CONTEXT, Press, control, id_of},
     forward::element,
     menu::list::{ListBox, list_row},
     place::{Over, beside},
@@ -124,6 +124,8 @@ impl RenderOnce for ContextMenu {
         let mut menu = ListBox::new(
             pop(cx)
                 .id("menu")
+                // Its Escape comes before one an app binds in a context of its own around it.
+                .key_context(KEY_CONTEXT)
                 .track_focus(&state.read(cx).focus_handle(cx))
                 .min_w(px(180.))
                 .p(t.u(1.))
