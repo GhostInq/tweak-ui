@@ -1619,6 +1619,16 @@ fn file_open_dialog(
             folder_dialog.SetOkButtonLabel(&HSTRING::from(prompt))?;
         }
 
+        // Fork: the strings live until the call returns.
+        if let Some(filter) = &options.filter {
+            let spec = filter.extensions.iter().map(|extension| format!("*.{extension}")).join(";");
+            let (name, spec) = (HSTRING::from(filter.name.as_ref()), HSTRING::from(spec));
+            folder_dialog.SetFileTypes(&[Common::COMDLG_FILTERSPEC {
+                pszName: PCWSTR(name.as_ptr()),
+                pszSpec: PCWSTR(spec.as_ptr()),
+            }])?;
+        }
+
         if let Err(error) = folder_dialog.Show(window) {
             if error.code() == HRESULT::from_win32(ERROR_CANCELLED.0) {
                 return Ok(None);

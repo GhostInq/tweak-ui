@@ -175,7 +175,7 @@ impl Gallery {
 
 /// The stage's file, from the system's picker.
 fn choose(cx: &mut App) {
-    let chosen = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
+    let chosen = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: None, filter: None });
     cx.spawn(async move |cx| {
         let Ok(Ok(Some(paths))) = chosen.await else { return };
         if let Some(path) = paths.first().and_then(|path| path.to_str()) {
