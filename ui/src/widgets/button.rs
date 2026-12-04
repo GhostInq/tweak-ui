@@ -3,7 +3,11 @@ use gpui_kit::{
     div, prelude::*, px, svg,
 };
 
-use super::{control::control, text::styled};
+use super::{
+    clipped::{Clipped, clipped},
+    control::control,
+    text::styled,
+};
 use crate::{Radius, Role, Text, tokens};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,6 +39,12 @@ pub fn button(
 ) -> Stateful<Div> {
     let text = text.into();
     pressable(id, text.clone(), variant, role, size, cx).child(text)
+}
+
+/// A `pressable`'s caption cut where it does not fit, as `button` draws its text at `size`.
+pub fn caption(id: impl Into<ElementId>, text: impl Into<SharedString>, size: Size, cx: &App) -> Clipped {
+    let t = tokens(cx);
+    clipped(id, Text::Label, text).text_size(t.text(t.character.controls[size as usize].text))
 }
 
 /// A button that is on or off, named `name`: a soft accent when on, an outline when off. The caller adds `on_press`;

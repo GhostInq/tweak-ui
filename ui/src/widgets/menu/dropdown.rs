@@ -375,7 +375,7 @@ impl Opened {
     /// Option `at`: a pick, or with `branch` (and where its row was drawn) a row that opens its list beside it.
     fn row(&self, at: usize, option: SharedString, branch: Option<(&Branch, &Entity<Seen>)>, cx: &App) -> Stateful<Div> {
         let row = option_row(("option", at), option.clone(), at == self.current, cx);
-        let label = clipped(("cut", at), Text::Tag, option);
+        let label = clipped(("cut", at), Text::Name, option);
         if let Some((branch, spot)) = branch {
             return self.branch_row(row, label, at, branch, spot, cx);
         }
@@ -423,7 +423,7 @@ impl Opened {
         let items = branch.items.iter().enumerate().map(|(item, label)| {
             let id = at << SHIFT | item;
             let row = option_row(("branch", id), label.clone(), branch.current == Some(item), cx);
-            self.picks(row, MenuEvent::PickIn(at, item)).child(clipped(("cut-branch", id), Text::Tag, label.clone()))
+            self.picks(row, MenuEvent::PickIn(at, item)).child(clipped(("cut-branch", id), Text::Name, label.clone()))
         });
         let (escape, left) = (self.back(), self.back());
         let list = pop_list(("branch-list", at), BRANCH, &self.branch_scroll, cx)

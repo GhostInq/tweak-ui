@@ -9,13 +9,13 @@ pub enum Text {
     Eyebrow,
     /// Counts, versions, notes, the status bar.
     Meta,
-    /// Badges, options, chips, keys.
+    /// Badges, chips, keys.
     Tag,
     /// What a field holds: typed text, a placeholder, a search.
     Field,
     Hint,
     Body,
-    /// What a row leads with: an item's name.
+    /// What a row leads with: an item's name, a menu's or a list's option, a select's value.
     Name,
     /// A button's caption; its size follows the button's.
     Label,
@@ -43,6 +43,8 @@ pub struct Type {
     pub caps: bool,
     /// ems between letters.
     pub tracking: f32,
+    /// The line's height in its size.
+    pub leading: f32,
 }
 
 /// A control size's height and caption, px at the style's body.
@@ -93,33 +95,32 @@ pub struct Character {
     pub tour_ring: bool,
 }
 
-const fn face(size: f32, weight: f32, mono: bool, caps: bool, tracking: f32) -> Type {
-    Type { size, weight, mono, caps, tracking }
+const fn face(size: f32, weight: f32, mono: bool, caps: bool, tracking: f32, leading: f32) -> Type {
+    Type { size, weight, mono, caps, tracking, leading }
 }
-
 const fn control(height: f32, text: f32) -> Control {
     Control { height, text }
 }
 
-/// The web's, at a 15 px body.
+/// The web's, at a 15 px body: prose at the web's line, a row's and a title's tighter.
 const SOFT: Character = Character {
     body: 15.,
     types: Types {
-        eyebrow: face(11., 600., false, true, 0.14),
-        meta: face(12.5, 400., false, false, 0.),
-        tag: face(12., 500., false, false, 0.),
-        field: face(14., 400., false, false, 0.),
-        hint: face(12.5, 400., false, false, 0.),
-        body: face(15., 400., false, false, 0.),
-        name: face(13.5, 500., false, false, 0.),
-        label: face(13., 500., false, false, 0.),
-        heading: face(15., 600., false, false, -0.01),
-        lead: face(17., 600., false, false, -0.01),
-        title: face(20., 650., false, false, -0.01),
-        headline: face(26., 650., false, false, -0.01),
-        display: face(40., 700., false, false, -0.02),
-        figure: face(28., 650., false, false, -0.01),
-        code: face(12.5, 400., true, false, 0.),
+        eyebrow: face(11., 600., false, true, 0.14, 1.3),
+        meta: face(12.5, 400., false, false, 0., 1.4),
+        tag: face(12., 500., false, false, 0., 1.3),
+        field: face(14., 400., false, false, 0., 1.4),
+        hint: face(12.5, 400., false, false, 0., 1.45),
+        body: face(15., 400., false, false, 0., 1.5),
+        name: face(13.5, 500., false, false, 0., 1.3),
+        label: face(13., 500., false, false, 0., 1.3),
+        heading: face(15., 600., false, false, -0.01, 1.3),
+        lead: face(17., 600., false, false, -0.01, 1.25),
+        title: face(20., 650., false, false, -0.01, 1.2),
+        headline: face(26., 650., false, false, -0.01, 1.15),
+        display: face(40., 700., false, false, -0.02, 1.1),
+        figure: face(28., 650., false, false, -0.01, 1.1),
+        code: face(12.5, 400., true, false, 0., 1.45),
     },
     controls: [control(32., 13.), control(34., 13.), control(36., 13.5)],
     compact: 34.,
@@ -134,21 +135,21 @@ const SOFT: Character = Character {
 const HUD: Character = Character {
     body: 14.,
     types: Types {
-        eyebrow: face(10.5, 500., true, true, 0.),
-        meta: face(11., 500., true, true, 0.),
-        tag: face(10.5, 700., true, true, 0.),
-        field: face(12.5, 400., true, false, 0.),
-        hint: face(11., 400., true, false, 0.),
-        body: face(14., 400., false, false, 0.),
-        name: face(14., 600., false, true, 0.),
-        label: face(12.5, 700., false, true, 0.14),
-        heading: face(13., 700., false, true, 0.16),
-        lead: face(16., 700., false, true, 0.1),
-        title: face(20., 700., false, true, 0.1),
-        headline: face(24., 700., false, true, 0.08),
-        display: face(56., 700., false, true, 0.04),
-        figure: face(42., 700., true, false, 0.),
-        code: face(12., 500., true, false, 0.),
+        eyebrow: face(10.5, 500., true, true, 0., 1.3),
+        meta: face(11., 500., true, true, 0., 1.4),
+        tag: face(10.5, 700., true, true, 0., 1.3),
+        field: face(12.5, 400., true, false, 0., 1.4),
+        hint: face(11., 400., true, false, 0., 1.45),
+        body: face(14., 400., false, false, 0., 1.5),
+        name: face(14., 600., false, true, 0., 1.3),
+        label: face(12.5, 700., false, true, 0.14, 1.3),
+        heading: face(13., 700., false, true, 0.16, 1.3),
+        lead: face(16., 700., false, true, 0.1, 1.25),
+        title: face(20., 700., false, true, 0.1, 1.2),
+        headline: face(24., 700., false, true, 0.08, 1.15),
+        display: face(56., 700., false, true, 0.04, 1.1),
+        figure: face(42., 700., true, false, 0., 1.1),
+        code: face(12., 500., true, false, 0., 1.45),
     },
     controls: [control(26., 11.), control(30., 12.), control(38., 12.5)],
     compact: 24.,

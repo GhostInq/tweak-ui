@@ -118,7 +118,7 @@ fn circle(option: &SharedString, picked: bool, t: &Tokens) -> Div {
         .border_1()
         .border_color(if picked { c.accent.base } else { c.stroke_2 })
         .when(picked, |ring| ring.child(div().size(px(DOT)).rounded(px(DOT / 2.)).bg(c.accent.base)));
-    styled(div(), Text::Body, t)
+    styled(div(), Text::Label, t)
         .flex()
         .items_center()
         .gap(t.u(2.5))

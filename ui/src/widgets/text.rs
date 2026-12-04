@@ -1,7 +1,7 @@
 use gpui_kit::{
     App, Div, ElementId, FontWeight, HighlightStyle, ParentElement, Pixels, SharedString, Styled, TextTransform,
     component::text::{TextView, TextViewStyle},
-    div, px, rems,
+    div, px, relative, rems,
 };
 
 use tweak_theme::Type;
@@ -14,11 +14,12 @@ pub(crate) fn typeset<E: Styled>(mut element: E, face: Type, t: &Tokens) -> E {
     element.font_family(t.family(face).clone())
 }
 
-/// A text role on any element: family, size, weight, case and tracking, all set, so nothing leaks from a parent.
+/// A text role on any element: family, size, weight, case, tracking and line, all set, so nothing leaks from a parent.
 pub fn styled<E: Styled>(element: E, role: Text, t: &Tokens) -> E {
     let face = t.character.of_text(role);
     typeset(element, face, t)
         .text_size(t.text(face.size))
+        .line_height(relative(face.leading))
         .font_weight(FontWeight(face.weight))
         .letter_spacing(face.tracking)
         .text_transform(if face.caps { TextTransform::Uppercase } else { TextTransform::None })

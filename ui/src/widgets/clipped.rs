@@ -2,7 +2,7 @@
 
 use gpui_kit::{
     App, Div, ElementId, FontWeight, IntoElement, Role as Aria, SharedString, Stateful, Styled, StyledText, Window, base::StyledExt, div,
-    prelude::*, px,
+    phi, prelude::*, px,
 };
 
 use crate::{
@@ -53,6 +53,8 @@ pub fn keycap(id: impl Into<ElementId>, text: impl Into<SharedString>, cx: &App)
         .min_w_0()
         .px(px(6.))
         .py(px(3.))
+        // A cap is as tall in every style, whatever its role's line.
+        .line_height(phi())
         .font_weight(FontWeight::MEDIUM)
         .rounded(t.radius(Radius::Sm))
         .border_1()

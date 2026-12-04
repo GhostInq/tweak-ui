@@ -39,7 +39,7 @@ pub(crate) type Handler<A> = Rc<dyn Fn(A, &mut Window, &mut App)>;
 
 pub(crate) use anchor::sync as sync_anchor;
 pub use anchor::{Anchor, Anchored, Target, anchor, target};
-pub use button::{Size, Variant, button, icon, icon_button, pressable, toggle};
+pub use button::{Size, Variant, button, caption, icon, icon_button, pressable, toggle};
 pub use clipped::{Clipped, clipped, keycap, keycap_button};
 pub use collapsible::{Collapsible, collapsible};
 pub use control::{Dismiss, KEY_CONTEXT, Press, bind_keys, control, navigable, root_context};

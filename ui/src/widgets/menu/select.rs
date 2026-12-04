@@ -6,10 +6,11 @@ use crate::{
 };
 
 /// A `Dropdown`'s trigger as a select: the current label, cut to fit (text, or a glyph and a text in a row), and a
-/// chevron, in a `frame` at the medium height. A text style the caller sets on it reaches the label.
+/// chevron, in a `frame` at the medium height, its label in the options' role. A text style the caller sets on it
+/// reaches the label.
 pub fn select(id: impl Into<ElementId>, label: impl IntoElement, cx: &App) -> Stateful<Div> {
     let t = tokens(cx);
-    styled(frame(cx), Text::Field, t)
+    styled(frame(cx), Text::Name, t)
         .id(id)
         .h(px(t.character.controls[Size::Md as usize].height))
         .flex()
