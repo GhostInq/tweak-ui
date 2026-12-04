@@ -46,6 +46,8 @@ static LOST: Tour = Tour { id: "lost", start: HOME, look: Look::NONE, steps: &[S
 struct Probe {
     set: Rc<Cell<bool>>,
     went: Rc<RefCell<Vec<Route>>>,
+    /// Where a route moves the focus.
+    lands: Rc<RefCell<Option<FocusHandle>>>,
 }
 
 impl Guide for Probe {
@@ -53,8 +55,11 @@ impl Guide for Probe {
         fact == SET && self.set.get()
     }
 
-    fn go(&self, route: Route, _: &mut Window, _: &mut App) {
+    fn go(&self, route: Route, window: &mut Window, cx: &mut App) {
         self.went.borrow_mut().push(route);
+        if let Some(focus) = &*self.lands.borrow() {
+            focus.focus(window, cx);
+        }
     }
 
     fn says(&self, _: Says, _: &App) -> SharedString {
@@ -110,6 +115,7 @@ struct Run {
     events: Rc<RefCell<Vec<TourEvent>>>,
     root: FocusHandle,
     buttons: [FocusHandle; 2],
+    lands: Rc<RefCell<Option<FocusHandle>>>,
 }
 
 impl Run {
@@ -117,10 +123,12 @@ impl Run {
         let mut cx = app();
         let presses = Rc::new(Cell::new([0; 2]));
         let shared = presses.clone();
+        let lands = Rc::new(RefCell::new(None));
+        let probe = Probe { set, went, lands: lands.clone() };
         let handle = cx.add_window(move |window, cx| {
             let root = cx.focus_handle();
             root.focus(window, cx);
-            let tours = cx.new(|cx| Tours::new(Probe { set, went }, window, cx));
+            let tours = cx.new(|cx| Tours::new(probe, window, cx));
             Scene { root, buttons: [cx.focus_handle(), cx.focus_handle()], presses: shared, tours }
         });
         let (tours, root, buttons) =
@@ -128,7 +136,7 @@ impl Run {
         let events = Rc::new(RefCell::new(Vec::new()));
         let log = events.clone();
         cx.update(|cx| cx.subscribe(&tours, move |_, event: &TourEvent, _| log.borrow_mut().push(*event)).detach());
-        Self { cx, window: handle.into(), tours, presses, events, root, buttons }
+        Self { cx, window: handle.into(), tours, presses, events, root, buttons, lands }
     }
 
     fn update(&mut self, f: impl FnOnce(&mut Tours, &mut Context<Tours>)) {
@@ -198,15 +206,36 @@ fn a_tour_blocks_all_but_its_target_and_moves_on_as_the_user_does() {
 }
 
 #[test]
-fn the_app_ends_a_tour_as_its_end_tour_does() {
+fn the_app_ends_a_tour_as_its_end_tour_does_and_keeps_the_focus_it_gave() {
     let mut run = Run::new(Rc::default(), Rc::default());
+    let (root, b) = (run.root.clone(), run.buttons[1].clone());
+    run.update(|tours, cx| tours.start(&TOUR, cx));
+    run.update(|tours, cx| tours.exit(cx));
+    assert!(run.focused(&root), "a focus still on the target goes back where the tour found it");
+    run.update(|tours, cx| tours.start(&TOUR, cx));
+    press(&mut run.cx, run.window, "tab");
+    run.update(|tours, cx| tours.exit(cx));
+    assert!(run.focused(&root), "so does one in the tip");
     run.update(|tours, cx| tours.start(&TOUR, cx));
     assert!(run.cx.read(|cx| run.tours.read(cx).is_running()));
+    run.cx.update_window(run.window, |_, window, cx| b.focus(window, cx)).unwrap();
     run.update(|tours, cx| tours.exit(cx));
-    assert_eq!(*run.events.borrow(), [TourEvent::Exited("t")]);
+    assert_eq!(*run.events.borrow(), [TourEvent::Exited("t"); 3]);
+    assert!(run.focused(&b), "the focus the app gave is not taken back");
     assert!(!run.cx.read(|cx| run.tours.read(cx).is_running()));
     run.click(20.);
     assert_eq!(run.presses.get(), [1, 0], "the window is no longer blocked");
+}
+
+#[test]
+fn the_focus_returns_where_the_route_left_it() {
+    let mut run = Run::new(Rc::default(), Rc::default());
+    let b = run.buttons[1].clone();
+    run.lands.replace(Some(b.clone()));
+    run.update(|tours, cx| tours.start(&TOUR, cx));
+    press(&mut run.cx, run.window, "escape");
+    assert_eq!(*run.events.borrow(), [TourEvent::Exited("t")]);
+    assert!(run.focused(&b), "the way to the start moved the focus: it goes back there, not where it was before");
 }
 
 #[test]

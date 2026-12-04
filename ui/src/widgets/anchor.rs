@@ -126,7 +126,7 @@ pub fn anchor<E: IntoElement>(anchor: Anchor, element: E) -> Anchored<E> {
 }
 
 /// `element` anchored if `anchor` is set, else as it is.
-pub(super) fn anchor_if(anchor: Option<Anchor>, element: impl IntoElement) -> AnyElement {
+pub fn anchor_if(anchor: Option<Anchor>, element: impl IntoElement) -> AnyElement {
     match anchor {
         Some(at) => self::anchor(at, element).into_any_element(),
         None => element.into_any_element(),

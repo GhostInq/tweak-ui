@@ -107,9 +107,19 @@ impl Tours {
         self.run.is_some()
     }
 
-    /// Ends the tour under way as its End tour does: the app took the user where it cannot follow.
+    /// Ends the tour under way as its End tour does: the app took the user where it cannot follow. A focus the app moved
+    /// out of the tour stays where the app put it.
     pub fn exit(&mut self, cx: &mut Context<Self>) {
-        self.later(cx, |tours, window, cx| tours.end(TourEvent::Exited, window, cx));
+        self.later(cx, |tours, window, cx| {
+            let ours = {
+                let target = tours.target.borrow();
+                target.focused(window, cx) || target.tip.iter().any(|focus| focus.contains_focused(window, cx))
+            };
+            if let Some(run) = tours.run.as_mut().filter(|_| !ours && window.focused(cx).is_some()) {
+                run.restore = None;
+            }
+            tours.end(TourEvent::Exited, window, cx);
+        });
     }
 
     /// The app reports `signal`: a step waiting for it is done.
@@ -131,8 +141,9 @@ impl Tours {
 
     fn begin(&mut self, tour: &'static Tour, window: &mut Window, cx: &mut Context<Self>) {
         self.end(TourEvent::Exited, window, cx);
-        let restore = window.focused(cx);
         self.guide.go(tour.start, window, cx);
+        // Where the route left it: the way there may remove what held it.
+        let restore = window.focused(cx);
         let (this, handle) = (cx.weak_entity(), window.window_handle());
         // Before any dispatch: the target's own keys would take Escape and Tab.
         let keys = cx.intercept_keystrokes(move |event, window, cx| {

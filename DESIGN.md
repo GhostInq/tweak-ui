@@ -357,7 +357,7 @@ pub static STAGE_IMAGE: Tour = Tour {
 - Keys while a step blocks: focus on the target (press) or the tip (show); Tab cycles them; Escape exits; any other
   key that moves the focus elsewhere (an arrow in a list) gives it back; the app's shortcuts are blocked; through a
   keystroke interceptor, the runner not being on the target's dispatch path. A control outside the target and the
-  tip does nothing, as assistive tech reaches what the walls hide. A wait's End tour is a tab stop. The focus returns when the tour ends.
+  tip does nothing, as assistive tech reaches what the walls hide. A wait's End tour is a tab stop. The focus returns when the tour ends, to where its route left it, unless the app's `exit` comes after the app moved it out of the tour.
 - Help: tours by topic, search over the localized title and keywords, finished ones marked; a tour starts by
   `go(start)`.
 
