@@ -568,7 +568,8 @@ fn prepaint_view(
                     return (None, element_state);
                 }
 
-                let refreshing = mem::replace(&mut window.refreshing, true);
+                // Fork: no `refreshing` for the views inside; `frame` above already refuses
+                // ranges a frame behind, so one painted last frame replays here too.
                 let prepaint_start = window.prepaint_index();
                 let (element, accessed_entities) = cx.detect_accessed_entities(|cx| {
                     let mut element = render(window, cx);
@@ -578,7 +579,6 @@ fn prepaint_view(
                 });
 
                 let prepaint_end = window.prepaint_index();
-                window.refreshing = refreshing;
 
                 (
                     Some(element),
@@ -679,4 +679,54 @@ fn paint_component(
     window.with_id(ElementId::Name(name.into()), |window| {
         element.as_mut().unwrap().paint(window, cx);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::Cell, rc::Rc};
+
+    use crate::{
+        AnyView, AppContext as _, Context, IntoElement, ParentElement as _, Render,
+        StyleRefinement, Styled as _, TestAppContext, Window, div, px, size,
+    };
+
+    struct Leaf(Rc<Cell<usize>>);
+
+    impl Render for Leaf {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            self.0.set(self.0.get() + 1);
+            div().size_full()
+        }
+    }
+
+    struct Holder(AnyView);
+
+    impl Render for Holder {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .child(self.0.clone().cached(StyleRefinement::default().size_full()))
+        }
+    }
+
+    // A test app draws a dirty window as each update ends: one frame per notify below.
+    #[crate::test]
+    fn a_cached_view_replays_inside_a_cached_parent_drawn_again(cx: &mut TestAppContext) {
+        let renders = Rc::new(Cell::new(0));
+        let leaf = cx.new(|_| Leaf(renders.clone()));
+        let parent = cx.new(|_| Holder(leaf.into()));
+        let root = {
+            let parent = parent.clone();
+            cx.open_window(size(px(100.), px(100.)), move |_, _| Holder(parent.into()))
+        };
+        assert_eq!(renders.get(), 1);
+
+        parent.update(cx, |_, cx| cx.notify());
+        assert_eq!(renders.get(), 1, "the leaf painted last frame replays");
+
+        // The parent replays whole, so the leaf's ranges stay a frame behind.
+        root.update(cx, |_, _, cx| cx.notify()).unwrap();
+        parent.update(cx, |_, cx| cx.notify());
+        assert_eq!(renders.get(), 2, "a leaf a frame behind renders again");
+    }
 }

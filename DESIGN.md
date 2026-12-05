@@ -167,8 +167,8 @@ sends commands back, nothing else.
    id: a segmented pick and a list (their items' focus handles), a slider (its drag and the steps sent ahead of a
    frame), a select (its trigger's focus).
 4. Views: an `Entity` that owns state (a select's open list, an input's text, a dialog, a tour).
-5. Parts: a region of a view that redraws apart, `part(cx, render)` drawn as `part.clone().cached(style)` by a view
-   that is not cached itself (a cached view drawn again redraws every cached view inside it): the style carries its
+5. Parts: a region of a view that redraws apart, `part(cx, render)` drawn as `part.clone().cached(style)` by any view
+   (one inside a cached view drawn again replays if it painted the last frame): the style carries its
    outer size, its root fills it. A hover in it redraws only it; its view's change reaches it because it read the
    view (the fork dirties a view when an entity it read is notified). A list's rows of one height can be parts too.
    Never change an entity in a render without `notify`; a global changes through `refresh_windows`; no
@@ -565,8 +565,9 @@ Done, Metal and D3D11: `backdrop-filter` (blur, saturate, a liquid edge), drop s
 `letter_spacing` and `text_transform` (uppercase), applied once per cache miss of the line layout; exact on a label,
 approximate across a ligature, a wrap or a reordered script. A focus ring over everything (`focus_outline`).
 Per frame: tab stops as a log, a truncated text's measure cached, `BoundsTree`
-as a splitting R-tree. Cached views: an entity read dirties its readers; only the last frame's ranges replay; none
-while assistive tech is active. A tour's: `paint_spotlight` (a feathered `Shadow::outside`), `cache_views`,
+as a splitting R-tree. Cached views: an entity read dirties its readers; only the last frame's ranges replay, inside
+a cached view drawn again too; none while assistive tech is active. A tour's: `paint_spotlight` (a feathered
+`Shadow::outside`), `cache_views`,
 `capture_focus`, `hold_outside`; deferred draws prepaint in paint's order, so their hitboxes stack as painted. A
 deferred draw's priority counts among the draws nested in the same layer (four levels of 1024: a stacking context). A
 pop's `Styled::nose` (see Noses).
