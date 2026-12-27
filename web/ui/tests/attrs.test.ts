@@ -196,6 +196,15 @@ test('a controlled number field shows the accepted value after a rejected step',
     expect(input.value).toBe('3')
 })
 
+test('a number field shows no tail of a float the game keeps', async () => {
+    const shows = async (modelValue: number, step: number) => {
+        const field = await mount(TwNumberField, { modelValue, step })
+        return field.querySelector('input')?.value
+    }
+    expect(await shows(0.30000001192092896, 0.1)).toBe('0.3')
+    expect(await shows(0.00025, 0.00005)).toBe('0.00025')
+})
+
 test('number formatting still follows an explicit precision and locale', async () => {
     const field = await mount(TwNumberField, {
         modelValue: 1.2345,

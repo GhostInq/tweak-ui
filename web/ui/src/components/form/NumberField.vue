@@ -11,8 +11,8 @@ import { omit, useField } from './field'
 defineOptions({ inheritAttrs: false })
 const HANDLED = ['aria-label', 'format-options', 'formatOptions']
 
-// Reka parses the formatted text back on commit. Intl's default of three decimal places would erase finer steps.
-const PRECISE = { maximumFractionDigits: 20 }
+const EXACT = new Intl.NumberFormat('en', { maximumFractionDigits: 20 })
+const decimals = (value = 0) => EXACT.formatToParts(value).find((part) => part.type === 'fraction')?.value.length ?? 0
 
 /** A number between `-` and `+`, as the GPUI kit's `number_input`: Up and Down step it, it clamps to its range on a step
  *  and when it is left, and the buttons take no focus. `staged`: an edit not sent yet, on the accent's edge. `compact`:
@@ -38,6 +38,11 @@ const props = withDefaults(
     }>(),
     { step: 1, snap: true, size: 'md' },
 )
+
+// Reka reads its own text back on commit, so a fine step needs its digits; more of them would show a float's tail.
+const format = computed(() => ({
+    maximumFractionDigits: props.snap ? Math.max(3, decimals(props.step), decimals(props.min)) : 20,
+}))
 
 const model = defineModel<Value>()
 const field = useField()
@@ -65,7 +70,7 @@ async function commit(value: number | undefined) {
     <!-- A wheel over the page must scroll it, not change a field it passes. -->
     <NumberFieldRoot
         v-bind="omit($attrs, HANDLED)"
-        :format-options="($attrs.formatOptions ?? $attrs['format-options'] ?? PRECISE) as Intl.NumberFormatOptions"
+        :format-options="($attrs.formatOptions ?? $attrs['format-options'] ?? format) as Intl.NumberFormatOptions"
         :model-value="shown"
         @update:model-value="commit"
         :min
