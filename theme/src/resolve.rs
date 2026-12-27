@@ -4,7 +4,7 @@
 use crate::{
     accent::Picked,
     color::{BLACK, Oklch, Rgba, WHITE},
-    knobs::{BLUR, CONTRAST, FPS, FROST, GROUND, Knobs, LENS, LIFT, Mode, Overrides, Stage, Surface, VEIL},
+    knobs::{BLUR, CONTRAST, DARK_PAGE, FPS, FROST, GROUND, Knobs, LENS, LIFT, Mode, Overrides, Stage, Surface, VEIL},
     style::Character,
     theme::{Backdrop, Blob, Face, HUES, Material, Media, Metrics, Palette, Pattern, SERIES, Shadow, StageLook, Theme, Tone},
 };
@@ -32,8 +32,9 @@ pub fn resolve(knobs: &Knobs, overrides: &Overrides, picked: Option<&Picked>) ->
     // Every layer is a step off the page, so `ground` or an override of the page moves them all.
     let page = overrides.page.map(opaque).unwrap_or_else(|| {
         let tint = knobs.tint.clamp(0., 1.) * if dark { (accent.c * 0.25).min(0.035) } else { (accent.c * 0.06).min(0.008) };
-        let ground = knobs.ground.clamp(GROUND.0, GROUND.1) * if dark { 1. } else { -1. };
-        Oklch::new((if dark { 0.155 } else { 0.978 } + ground).clamp(0., 1.), tint, accent.h)
+        let ground = knobs.ground.clamp(GROUND.0, GROUND.1);
+        let lightness = if dark { DARK_PAGE + ground } else { 0.978 - ground };
+        if lightness == 0. { BLACK } else { Oklch::new(lightness.min(1.), tint, accent.h) }
     });
     // White stays white: no tint survives at full lightness.
     let step = |delta: f32| match (page.l + delta).clamp(0., 1.) {
@@ -226,6 +227,19 @@ mod tests {
             let theme = of(Knobs { mode, ..Knobs::default() });
             assert!((luma(theme.palette.text_1) - luma(theme.stage.base)).abs() > 0.6, "{mode:?}");
         }
+    }
+
+    #[test]
+    fn the_default_look_keeps_its_black_page_until_the_user_changes_mode_or_ground() {
+        let (mut knobs, overrides) = crate::read(&[&crate::base()]);
+        let theme = |knobs: &Knobs| resolve(knobs, &overrides, None);
+        assert_eq!(theme(&knobs).stage.base, BLACK.into());
+        knobs.mode = Mode::Light;
+        let light = theme(&knobs);
+        assert!(luma(light.stage.base) - luma(light.palette.text_1) > 0.6);
+        knobs.mode = Mode::Dark;
+        knobs.ground = 0.;
+        assert!(luma(theme(&knobs).stage.base) > 0.);
     }
 
     #[test]

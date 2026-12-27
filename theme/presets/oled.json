@@ -2,7 +2,7 @@
   "accent": "#34D399",
   "mode": "dark",
   "contrast": 0.9,
-  "ground": -0.025,
+  "ground": -0.155,
   "lift": 0.25,
   "pop_lift": 0.4,
   "tint": 0.08,
@@ -17,8 +17,5 @@
     "Microsoft YaHei UI"
   ],
   "style": "hud",
-  "caps": "captions",
-  "overrides": {
-    "page": "#000000"
-  }
+  "caps": "captions"
 }

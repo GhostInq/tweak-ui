@@ -236,9 +236,10 @@ mod tests {
         let (hud, none) = read(&[&extending("hud")]);
         assert_eq!((oled.style, oled.caps, oled.text), (Style::Hud, Caps::Captions, 14.8));
         assert_eq!(oled.accent, crate::accent::Accent::Set(Oklch::from_hex(0x34D399)));
-        assert_eq!(Knobs { caps: hud.caps, text: hud.text, accent: hud.accent, ..oled }, hud, "the rest is the same");
+        assert_eq!(oled.ground, crate::GROUND.0);
+        assert_eq!(Knobs { caps: hud.caps, text: hud.text, accent: hud.accent, ground: hud.ground, ..oled }, hud, "the rest is the same");
         assert_eq!((hud.caps, none.page), (Caps::All, None));
-        assert_eq!(overrides.page, Some(Oklch::from_hex(0x000000)));
+        assert_eq!(overrides.page, None, "a fixed page would defeat light mode and the ground knob");
     }
 
     #[test]
