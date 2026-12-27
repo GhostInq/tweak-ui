@@ -766,6 +766,9 @@ components only). Components follow the GPUI kit's look and behavior as web apps
   replaces the leading visual and `#actions` holds the buttons. A way to be drawn is `variant` on a button and `look`
   elsewhere, as in the GPUI kit. `persistent` is what must be answered: no swipe, scrim, Escape or close takes it away.
 - **TwButton** fills a pressed toggle's glyphs. `solid` always fills the leading glyph; `:solid="false"` keeps its outline even when pressed.
+- **TwTextarea** binds a string with `v-model`. The native textarea is its own `tw-field` frame, sized by `rows`
+  and resizable vertically. `maxlength` and `required` stay native. `TwFormField` supplies the label, description
+  and error; its `required` marks the label, not the control. The field owns the control ID when present.
 - **TwDrawer** defaults to a modal bottom sheet. `side` also accepts `left` and `right`. With `modal=false` the
   background keeps focus and accepts input without dismissing the sheet. `modal="trap-focus"` keeps the scrim
   and focus trap when the host already makes its background inert. Swipe and Escape still close it unless

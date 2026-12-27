@@ -6,6 +6,7 @@ import {
     TwButton,
     TwDrawer,
     TwEmpty,
+    TwFormField,
     TwInput,
     TwModal,
     TwNumberField,
@@ -13,6 +14,7 @@ import {
     TwSlider,
     TwSpinner,
     TwSwitch,
+    TwTextarea,
 } from '../src'
 
 // jsdom has none; reka's slider measures its thumbs with one.
@@ -135,6 +137,75 @@ test('a read-only input cannot be cleared until it becomes editable', async () =
     await nextTick()
     field.querySelector('button')?.click()
     expect(text.value).toBe('')
+})
+
+test('a textarea follows its label, description and error', async () => {
+    const error = ref<string | boolean>(false)
+    const props = { label: 'Notes', description: 'Two lines' }
+    const field = await mount({
+        render: () =>
+            h(TwFormField, { ...props, error: error.value }, () =>
+                h(TwTextarea, {
+                    id: 'notes',
+                    readonly: true,
+                    modelValue: 'One',
+                }),
+            ),
+    })
+    const area = field.querySelector('textarea') as HTMLTextAreaElement
+    expect(field.querySelector('label')?.control).toBe(area)
+    expect(area.readOnly).toBe(true)
+    expect(area.hasAttribute('aria-invalid')).toBe(false)
+    expect(area.getAttribute('aria-describedby')).toBe(
+        field.querySelector('p')?.id,
+    )
+    error.value = 'Too short'
+    await nextTick()
+    expect(area.getAttribute('aria-invalid')).toBe('true')
+    expect(area.getAttribute('aria-describedby')).toBe(
+        field.querySelector('[role="alert"]')?.id,
+    )
+})
+
+test('a textarea keeps native constraints, focus and multiline edits on its frame', async () => {
+    const control = ref<InstanceType<typeof TwTextarea>>()
+    const text = ref('')
+    const disabled = ref(false)
+    const area = (await mount({
+        render: () =>
+            h(TwTextarea, {
+                ref: control,
+                id: 'summary',
+                class: 'notes',
+                style: 'width: 50%',
+                'aria-label': 'Notes',
+                rows: 4,
+                maxlength: 24,
+                required: true,
+                disabled: disabled.value,
+                modelValue: text.value,
+                'onUpdate:modelValue': (value: string) => {
+                    text.value = value
+                },
+            }),
+    })) as HTMLTextAreaElement
+    expect(area.id).toBe('summary')
+    expect(area.classList).toContain('notes')
+    expect(area.style.width).toBe('50%')
+    expect(named(area)).toBe('Notes')
+    expect([area.rows, area.maxLength]).toEqual([4, 24])
+    expect(area.validity.valueMissing).toBe(true)
+    control.value?.focus()
+    expect(document.activeElement).toBe(area)
+    area.value = 'One\nTwo'
+    area.dispatchEvent(new Event('input'))
+    expect(text.value).toBe('One\nTwo')
+    control.value?.blur()
+    expect(document.activeElement).not.toBe(area)
+    text.value = 'Three'
+    disabled.value = true
+    await nextTick()
+    expect([area.value, area.disabled]).toEqual(['Three', true])
 })
 
 test('a named select submits the value and enforces required on the form', async () => {

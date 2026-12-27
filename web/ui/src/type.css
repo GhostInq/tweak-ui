@@ -35,6 +35,10 @@
     font-size: var(--type-field-size);
     font-weight: var(--type-field-weight);
     line-height: var(--type-field-leading);
+
+    @media (pointer: coarse) {
+        font-size: max(var(--type-field-size), 16px);
+    }
 }
 
 @utility type-hint {

@@ -29,6 +29,7 @@ One grammar for every component (`DESIGN.md`, Web kit, Options):
   prop of its name. `icon` is a glyph (`TwIcon` alone takes `name`); `#leading` replaces the leading visual, `#actions`
   holds the buttons.
 - `TwButton` fills a pressed glyph by default. `:solid="false"` keeps the leading glyph outlined when its inner strokes matter.
+- `TwTextarea` uses native `rows`, not a single-line control height. Enter inserts a newline, including inside forms.
 - A name for assistive tech only is the `aria-label` attribute, which reaches the element that takes the focus.
 - A part the kit draws is named by `<part>Label` (`closeLabel`, `offLabel`) or the app's `setWords`; an opt-in one takes
   `boolean | string` (`reveal`, `clear`, as `error`). With no word it is left out, but a toast's close.

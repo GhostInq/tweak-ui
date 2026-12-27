@@ -22,6 +22,7 @@ export {
     type SliderLook,
 } from './components/form/Slider.vue'
 export { default as TwSwitch } from './components/form/Switch.vue'
+export { default as TwTextarea } from './components/form/Textarea.vue'
 export { default as TwCover } from './components/icon/Cover.vue'
 export { type Glyphs, glyphs, setGlyphs } from './components/icon/glyphs'
 export { default as TwIcon } from './components/icon/Icon.vue'
