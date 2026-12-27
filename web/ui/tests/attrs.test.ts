@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test } from 'vitest'
-import { type App, type Component, createApp, h } from 'vue'
+import { type App, type Component, createApp, h, nextTick, ref } from 'vue'
 import {
     setWords,
     TwButton,
@@ -9,6 +9,7 @@ import {
     TwInput,
     TwModal,
     TwNumberField,
+    TwSelect,
     TwSlider,
     TwSpinner,
     TwSwitch,
@@ -112,6 +113,119 @@ test("a field's class and style dress its frame; the rest is the native input's"
         named(input),
         input?.className.includes('w-48!'),
     ]).toEqual(['1', 'Name', false])
+})
+
+test('a read-only input cannot be cleared until it becomes editable', async () => {
+    const locked = ref(true)
+    const text = ref('name')
+    const field = await mount({
+        render: () =>
+            h(TwInput, {
+                clear: 'Clear',
+                readonly: locked.value,
+                modelValue: text.value,
+                'onUpdate:modelValue': (value: string | number) => {
+                    text.value = String(value)
+                },
+            }),
+    })
+    field.querySelector('button')?.click()
+    expect(text.value).toBe('name')
+    locked.value = false
+    await nextTick()
+    field.querySelector('button')?.click()
+    expect(text.value).toBe('')
+})
+
+test('a named select submits the value and enforces required on the form', async () => {
+    const choice = ref<number | undefined>(0)
+    const form = (await mount({
+        render: () =>
+            h('form', [
+                h(TwSelect, {
+                    name: 'size',
+                    required: true,
+                    'aria-label': 'Size',
+                    modelValue: choice.value,
+                    items: [0, 1],
+                }),
+            ]),
+    })) as HTMLFormElement
+    const trigger = form.querySelector('[role="combobox"]')
+    expect(named(trigger)).toBe('Size')
+    expect(new FormData(form).get('size')).toBe('0')
+    expect(trigger?.getAttribute('aria-required')).toBe('true')
+    expect(form.checkValidity()).toBe(true)
+    choice.value = undefined
+    await nextTick()
+    expect(form.checkValidity()).toBe(false)
+})
+
+test('a fine number step survives formatting, ArrowUp and blur', async () => {
+    const value = ref(0.0001)
+    const field = await mount({
+        render: () =>
+            h(TwNumberField, {
+                step: 0.0001,
+                modelValue: value.value,
+                'onUpdate:modelValue': (number: number | undefined) => {
+                    if (number !== undefined) value.value = number
+                },
+            }),
+    })
+    const input = field.querySelector('input') as HTMLInputElement
+    input.focus()
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }))
+    await nextTick()
+    input.blur()
+    await nextTick()
+    expect([value.value, input.value]).toEqual([0.0002, '0.0002'])
+})
+
+test('a controlled number field shows the accepted value after a rejected step', async () => {
+    const edits: number[] = []
+    const field = await mount(TwNumberField, {
+        modelValue: 3,
+        'onUpdate:modelValue': (value: number) => edits.push(value),
+    })
+    const input = field.querySelector('input') as HTMLInputElement
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }))
+    await nextTick()
+    await nextTick()
+    expect(edits).toEqual([4])
+    expect(input.value).toBe('3')
+})
+
+test('number formatting still follows an explicit precision and locale', async () => {
+    const field = await mount(TwNumberField, {
+        modelValue: 1.2345,
+        locale: 'de',
+        'format-options': { maximumFractionDigits: 2 },
+    })
+    expect(field.querySelector('input')?.value).toBe('1,23')
+})
+
+test('a drawer mounted open restores focus to the control that opened it', async () => {
+    const button = document.body.appendChild(document.createElement('button'))
+    button.focus()
+    const open = ref(true)
+    await mount({
+        render: () =>
+            h(TwDrawer, {
+                title: 'Details',
+                open: open.value,
+                closeLabel: 'Close',
+            }),
+    })
+    const close = document.querySelector(
+        '.tw-drawer button',
+    ) as HTMLButtonElement
+    close.focus()
+    expect(document.activeElement).toBe(close)
+    open.value = false
+    await nextTick()
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(document.activeElement).toBe(button)
 })
 
 test("a switch's class dresses its row; its name and id are the switch's", async () => {

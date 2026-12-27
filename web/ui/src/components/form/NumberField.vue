@@ -9,7 +9,10 @@ import { omit, useField } from './field'
 
 // Attributes are reka's root's (`name`, `required`, `formatOptions`), but `aria-label`: the input's.
 defineOptions({ inheritAttrs: false })
-const NAME = ['aria-label']
+const HANDLED = ['aria-label', 'format-options', 'formatOptions']
+
+// Reka parses the formatted text back on commit. Intl's default of three decimal places would erase finer steps.
+const PRECISE = { maximumFractionDigits: 20 }
 
 /** A number between `-` and `+`, as the GPUI kit's `number_input`: Up and Down step it, it clamps to its range on a step
  *  and when it is left, and the buttons take no focus. `staged`: an edit not sent yet, on the accent's edge. `compact`:
@@ -44,18 +47,15 @@ const steppers = computed(() => {
     return !props.compact && decrement && increment ? { decrement, increment } : undefined
 })
 
-// Reka commits a blank field as no value; without a placeholder the field shows the last one back, so the caller always
-// holds a number.
+// Reka commits a blank field as no value. Without a placeholder the caller always holds a number.
 const shown = ref<number | undefined>(model.value)
 watch(model, (value) => {
     shown.value = value
 })
 async function commit(value: number | undefined) {
     shown.value = value
-    if (value !== undefined || props.placeholder !== undefined) {
-        model.value = value as Value
-        return
-    }
+    if (value !== undefined || props.placeholder !== undefined) model.value = value as Value
+    // An ignored edit (including a disallowed blank) leaves the model unchanged, so its watcher won't restore the field.
     await nextTick()
     shown.value = model.value
 }
@@ -64,7 +64,8 @@ async function commit(value: number | undefined) {
 <template>
     <!-- A wheel over the page must scroll it, not change a field it passes. -->
     <NumberFieldRoot
-        v-bind="omit($attrs, NAME)"
+        v-bind="omit($attrs, HANDLED)"
+        :format-options="($attrs.formatOptions ?? $attrs['format-options'] ?? PRECISE) as Intl.NumberFormatOptions"
         :model-value="shown"
         @update:model-value="commit"
         :min

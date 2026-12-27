@@ -52,6 +52,12 @@ const inputType = computed(() => (props.type === 'password' && revealed.value ? 
 const revealName = computed(() => (props.reveal === true ? words().reveal : props.reveal || undefined))
 const clearName = computed(() => (props.clear === true ? words().clear : props.clear || undefined))
 
+// A bare readonly attribute arrives as the empty string.
+function readOnly(attrs: Record<string, unknown>) {
+    const value = attrs.readonly ?? attrs.readOnly
+    return value === '' || Boolean(value)
+}
+
 // Chromium resets the selection when the type changes; the next frame puts it back.
 function toggleReveal() {
     const el = input.value
@@ -96,7 +102,7 @@ defineExpose({ focus: () => input.value?.focus(), blur: () => input.value?.blur(
             <slot name="trailing" />
         </span>
         <button
-            v-if="clearName && model !== ''"
+            v-if="clearName && model !== '' && !readOnly($attrs)"
             type="button"
             class="touch-target flex shrink-0 items-center text-fg-3 transition-colors hover:text-fg-1"
             :disabled

@@ -54,9 +54,15 @@ const attrs = useAttrs()
 const content = () => (props.description ? attrs : { 'aria-describedby': undefined, ...attrs })
 // Reka gives the focus back to its own trigger only: an opener outside it gets it back too.
 const opener = shallowRef<HTMLElement>()
-watch(open, (on) => {
-    if (on && props.modal && document.activeElement instanceof HTMLElement) opener.value = document.activeElement
-})
+watch(
+    open,
+    (on) => {
+        if (!on || !props.modal || typeof document === 'undefined') return
+        const active = document.activeElement
+        opener.value = active instanceof HTMLElement && active !== document.body ? active : undefined
+    },
+    { immediate: true },
+)
 
 function onOpenChange(value: boolean, details?: { cancel(): void }) {
     if (!value && props.persistent) return details?.cancel()

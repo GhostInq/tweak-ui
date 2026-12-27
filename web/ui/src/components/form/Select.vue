@@ -16,10 +16,11 @@ import { computed } from 'vue'
 import type { Size } from '../../options'
 import { glyphs } from '../icon/glyphs'
 import TwIcon from '../icon/Icon.vue'
-import { HEIGHTS, type Option, toOption, useField } from './field'
+import { HEIGHTS, type Option, omit, toOption, useField } from './field'
 
-// The root renders nothing: attributes are the trigger's.
+// Reka's root owns the native select in a form. The trigger takes the rest, including its accessible name.
 defineOptions({ inheritAttrs: false })
+const FORM = ['name', 'required', 'autocomplete']
 
 /** A face of the current option over a list as wide as it, opened under its start, scrolled to the current option. */
 const props = withDefaults(
@@ -44,12 +45,17 @@ const field = useField()
 </script>
 
 <template>
-    <SelectRoot v-model="model" :disabled>
+    <SelectRoot
+        v-model="model"
+        :disabled
+        :name="$attrs.name as string | undefined"
+        :required="$attrs.required as boolean | undefined"
+        :autocomplete="$attrs.autocomplete as string | undefined">
         <SelectTrigger
             :id="field?.id"
             :aria-invalid="field?.invalid.value || undefined"
             :aria-describedby="field?.describedBy.value"
-            v-bind="$attrs"
+            v-bind="omit($attrs, FORM)"
             class="tw-field type-name flex w-full items-center justify-between gap-2 px-3 text-fg-1 disabled:opacity-50 data-placeholder:text-fg-3"
             :class="HEIGHTS[size]">
             <SelectValue :placeholder class="flex min-w-0 items-center gap-2">
