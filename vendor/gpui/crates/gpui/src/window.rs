@@ -2665,6 +2665,10 @@ impl Window {
             move |active| {
                 handle
                     .update(&mut cx, |_, window, _| {
+                        // Fork: each move posted to a held window ends in a leave: the system's pointer is elsewhere.
+                        if window.active_held {
+                            return;
+                        }
                         window.hovered.set(active);
                         window.refresh();
                     })
@@ -3816,11 +3820,13 @@ impl Window {
         (result, handles.collect())
     }
 
-    /// Fork: counts the window as active while `held`, as if the system said so: its keys come from elsewhere
-    /// (another process's window has the real focus). Released, the system's state rules again. Observers hear a
-    /// change, and frame throttling sees the window as active.
+    /// Fork: counts the window as active while `held`, as if the system said so: its keys and its pointer come from
+    /// elsewhere (another process's window has the real ones), so the system's pointer neither counts nor redraws.
+    /// Released, the system's state rules again. Observers hear a change, and frame throttling sees the window as
+    /// active.
     pub fn hold_active(&mut self, held: bool, cx: &mut App) {
         self.active_held = held;
+        self.hovered.set(!held && self.platform_window.is_hovered());
         let active = held || self.platform_window.is_active();
         if self.active.replace(active) != active {
             self.activation_observers
@@ -10728,6 +10734,41 @@ mod tests {
         cx.update_window(handle, |_, window, cx| window.hold_active(false, cx))
             .unwrap();
         assert!(!active(cx));
+    }
+
+    #[gpui::test]
+    fn hold_active_draws_nothing_for_the_system_pointer(cx: &mut TestAppContext) {
+        let draws = Rc::new(Cell::new(0));
+        let window = cx.add_window({
+            let draws = draws.clone();
+            move |_, _| PaintTestView(Rc::new(move |_| draws.set(draws.get() + 1)))
+        });
+        let test_window = cx.test_window(window.into());
+        let hold = |held, cx: &mut TestAppContext| {
+            cx.update_window(window.into(), |_, window, cx| window.hold_active(held, cx))
+                .unwrap();
+            draws.set(0);
+        };
+
+        hold(true, cx);
+        test_window.simulate_hover_status_change(true);
+        test_window.simulate_hover_status_change(false);
+        assert_eq!(draws.get(), 0);
+
+        hold(false, cx);
+        test_window.simulate_hover_status_change(true);
+        assert_eq!(draws.get(), 1);
+        assert!(
+            window
+                .update(cx, |_, window, _| window.hovered.get())
+                .unwrap()
+        );
+        hold(true, cx);
+        assert!(
+            !window
+                .update(cx, |_, window, _| window.hovered.get())
+                .unwrap()
+        );
     }
 
     #[gpui::test]

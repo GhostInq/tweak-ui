@@ -54,7 +54,7 @@ Windows of another program:
 - `MirrorFrame::ready`: a shared D3D11 fence, signalled once the frame is in its texture, for readers on other devices.
 - `Window::d3d11_output`: copy before Present or, while app-cloaked, render directly into an app texture. Present the latest scene on reveal. Replaces `mirror_frames`.
 - `D3D11Frame::write_region`: clear and scissor damage in an existing offscreen texture. Fall back to full writes for scene reads, independent animation or missing driver support.
-- `Window::mirror_cursor`, `Window::hold_active`.
+- `Window::mirror_cursor`. `Window::hold_active`: active whatever the system says, and the system's own pointer redraws nothing.
 - `Window::paint_surface` draws NV12 on D3D11, `Window::d3d11_device` (multithread protection on only once handed out).
 - `keystroke_in`: a key typed into another thread's window, in its layout. Shortcut tests compare US bindings with local key events.
 
