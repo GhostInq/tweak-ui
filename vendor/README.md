@@ -79,7 +79,7 @@ Windows:
 - `PlatformWindow::limit_frames`: a frame asked for within a rate limit (an inactive window's 30 fps) waits for its end in the vsync thread instead of asking on every vblank.
 - `Window::set_cover`: under the window named, in front and over all of it, a window is `Hidden` and draws nothing. The vsync thread's look twice a second finds a cover that moved.
 - A fullscreen window fills its monitor. `PopUp` is `WS_POPUP`.
-- Runs under Wine: no `icuuc`, DirectWrite fallback (the system's own when no listed family is there), optional Direct Manipulation.
+- Runs under Wine: no `icuuc`, DirectWrite fallback (the system's own when no listed family is there), optional Direct Manipulation. Wine cloaks no window: one kept off every screen draws its mirrored frames without Present instead.
 - A failed composition swap chain falls back to a window one.
 - A window restored at another size (minimized, then maximized) resizes its renderer. A monitor whose refresh period is unknown falls back to its rate, then to 60 Hz: the division by zero ended the vsync thread. A render forced twice over draws once.
 - A nested message loop (COM, Wine) defers GPUI tasks and callbacks until the draw ends. D3D11 recovery keeps an owned snapshot.

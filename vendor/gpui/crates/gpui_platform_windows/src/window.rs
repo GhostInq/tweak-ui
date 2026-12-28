@@ -1994,6 +1994,13 @@ pub(crate) fn window_presentation(hwnd: HWND) -> WindowPresentation {
     if unsafe { IsIconic(hwnd).as_bool() } {
         return WindowPresentation::Minimized;
     }
+    // Fork: Wine cloaks no window: one kept off every screen instead is as good as cloaked.
+    // SAFETY: only asks, and any handle is a valid question.
+    if crate::util::under_wine()
+        && unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL) }.is_invalid()
+    {
+        return WindowPresentation::Offscreen;
+    }
     let mut cloaked = 0u32;
     unsafe {
         DwmGetWindowAttribute(
