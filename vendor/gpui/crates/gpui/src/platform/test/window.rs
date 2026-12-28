@@ -340,6 +340,7 @@ impl TestWindow {
         self.0.lock().active_status_change_callback = Some(callback);
     }
 
+    #[cfg(test)]
     pub(crate) fn simulate_hover_status_change(&self, hovered: bool) {
         let mut lock = self.0.lock();
         let Some(mut callback) = lock.hover_status_change_callback.take() else {

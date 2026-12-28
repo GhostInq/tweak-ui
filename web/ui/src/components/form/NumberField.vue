@@ -81,7 +81,7 @@ async function commit(value: number | undefined) {
         :step-snapping="snap"
         disable-wheel-change
         class="tw-field tw-number flex items-stretch overflow-hidden"
-        :class="[compact ? 'w-20' : 'w-full', disabled && 'opacity-50']"
+        :class="[compact ? 'w-20 pointer-coarse:w-24' : 'w-full', disabled && 'opacity-50']"
         :data-size="size"
         :data-staged="staged || undefined">
         <NumberFieldDecrement
